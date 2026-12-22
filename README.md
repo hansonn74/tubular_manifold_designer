@@ -21,3 +21,14 @@ Maximum joint centreline deviation 10 degrees (symmetric mitre 5 degrees per fac
 
 ## Phase 1
 Three.js and TypeScript planned. Arbitrary dimensions for interaction testing only. No fabrication claims. No exact vehicle measurements required until packaging validation.
+
+## Phase 3 — Increment 1
+Run `python -m http.server 8000` from the repository root and open
+`http://localhost:8000/manifold.html`. The page uses the same pinned Three.js CDN as the previous editors.
+
+Select a runner and drag the orange guide points; select Move/Rotate to change the collector pose.
+The original V10 collector asset is loaded automatically if placed at
+`assets/v10_5into1_clickfit_collector.stl`, or choose it with the local file picker.
+The file is not bundled in Git; use the original 55,926-triangle STL from the CAD project Library.
+Without it the five exact socket rings remain visible and routing still works.
+See [Phase 3 Increment 1](docs/phase_03_increment_01.md).

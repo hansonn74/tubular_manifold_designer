@@ -1,0 +1,49 @@
+{
+  "inclination_from_outlet_axis_deg": 45,
+  "inlet_pitch_radius_mm": 46,
+  "inlet_center_height_mm": 42,
+  "tube_od_mm": 48.3,
+  "wall_mm": 2.77,
+  "outer_outlet_radius_max_mm": 38.15325753131024,
+  "mark_axial_min_mm": 12.205584375446453,
+  "mark_axial_max_mm": 44.03568059996199,
+  "blank_min_length_mm": 44.03568059996199,
+  "mock_volume_mm3": 76160.508260691,
+  "steel_volume_mm3": 57776.099017008775,
+  "mesh_audits": {
+    "v10_5into1_cutting_jig_48p3.stl": {
+      "triangles": 8640,
+      "bounds_mm": [
+        [
+          -27.4,
+          -27.4,
+          0.0
+        ],
+        [
+          27.4,
+          27.4,
+          45.53568
+        ]
+      ],
+      "nonmanifold_edges": 0,
+      "signed_volume_mm3": 14519.037179901861
+    },
+    "v10_5into1_clickfit_collector.stl": {
+      "triangles": 55926,
+      "bounds_mm": [
+        [
+          -57.06376,
+          -61.65858,
+          0.0
+        ],
+        [
+          63.11198,
+          61.65858,
+          59.11198
+        ]
+      ],
+      "nonmanifold_edges": 0,
+      "signed_volume_mm3": 76160.34886895407
+    }
+  }
+}

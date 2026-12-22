@@ -1,0 +1,21 @@
+import {elbow,straight} from './fabrication.mjs';
+import {searchRoutes} from './route_search.mjs';
+export const OD=48.3, CLR=57, STUB=22.5;
+export const HEAD={length:494,height:58,thickness:16,portDia:48,portX:[63,154,245,336,427],portY:29.1,datumX:245,boltDia:8,boltRows:[{y:44,x:[11,113.5,204.5,295.5,386.5,477.5]},{y:16,x:[30.5,121.5,212.5,303.5,394.5,485.5]}]};
+export const T3={width:112,height:76,thickness:12,aperture:[60,43],transition:18};
+export const add=(a,b,s=1)=>a.map((v,i)=>v+b[i]*s), sub=(a,b)=>add(a,b,-1), dist=(a,b)=>Math.hypot(...sub(a,b));
+const rad=x=>x*Math.PI/180, dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);
+// Extrinsic X,Y,Z rotations, matching Three.js Euler ZYX.
+export function rotate(v,r){let [x,y,z]=v;const [a,b,c]=r.map(rad);[y,z]=[y*Math.cos(a)-z*Math.sin(a),y*Math.sin(a)+z*Math.cos(a)];[x,z]=[x*Math.cos(b)+z*Math.sin(b),-x*Math.sin(b)+z*Math.cos(b)];[x,y]=[x*Math.cos(c)-y*Math.sin(c),x*Math.sin(c)+y*Math.cos(c)];return [x,y,z];}
+export function socket(i,pose){const a=i*2*Math.PI/5,c=Math.cos(a),s=Math.sin(a),k=Math.SQRT1_2;return {position:add(pose.position,rotate([46*c,46*s,42],pose.rotation)),direction:rotate([-c*k,-s*k,-k],pose.rotation)};}
+export function source(i){return {position:[HEAD.portX[i]-HEAD.datumX,STUB,0],direction:[0,1,0]};}
+export function splitElbows(chain){return chain.flatMap(g=>{if(g.type!=='elbow'||g.sweep<=90+1e-8)return [g];let pos=g.start,t=g.startTangent;const mid=g.point(.5),a=rad(g.sweep/2),normal=mid.map((v,i)=>(v-pos[i]-t[i]*g.radius*Math.sin(a))/(g.radius*(1-Math.cos(a))));let n=normal,remaining=g.sweep,out=[];while(remaining>1e-8){const angle=Math.min(90,remaining),part=elbow(pos,t,n,g.radius,angle),b=rad(angle);n=n.map((v,i)=>v*Math.cos(b)-t[i]*Math.sin(b));pos=part.end;t=part.endTangent;remaining-=angle;out.push(part);}return out;});}
+export function routePoints(i,state){const r=state.runners[i],a=source(i),b=socket(r.socket,state.pose);return [a.position,add(a.position,a.direction,60),...r.guides,add(b.position,b.direction,-60),b.position];}
+export function fitRunner(i,state){const a=source(i),b=socket(state.runners[i].socket,state.pose);return searchRoutes(routePoints(i,state),a.direction,b.direction,OD).map(c=>({...c,chain:splitElbows(c.chain)}));}
+export function sampleChain(chain,step=5){return chain.flatMap(g=>{const n=Math.max(1,Math.ceil(g.length/step));return Array.from({length:n+1},(_,j)=>g.type==='elbow'?g.point(j/n):add(g.start,sub(g.end,g.start),j/n));});}
+export function clearance(chains){const samples=chains.map((c,i)=>c?sampleChain([straight([source(i).position[0],0,0],source(i).position),...c]):null),pairs=[];for(let a=0;a<5;a++)for(let b=a+1;b<5;b++){if(!samples[a]||!samples[b])continue;let d=Infinity;for(const p of samples[a])for(const q of samples[b])d=Math.min(d,dist(p,q));pairs.push({a,b,clearance:d-OD});}return pairs;}
+export function guideError(chain,guides){const pts=sampleChain(chain);return Math.sqrt(guides.reduce((s,g)=>s+Math.min(...pts.map(p=>dist(g,p)))**2,0)/Math.max(guides.length,1));}
+export function makeState(){const pose={position:[0,270,70],rotation:[0,0,0]},mapping=[3,2,4,1,0];return {pose,runners:mapping.map((port,i)=>{const a=source(i).position,b=socket(port,pose),approach=add(b.position,b.direction,-115);return {socket:port,guides:[[a[0],115,60],add(a,sub(approach,a),.5),approach],locked:false,candidate:[3,4,0,2,0][i]};})};}
+export function changeSocket(state,i,j){const other=state.runners.findIndex(r=>r.socket===j);[state.runners[i].socket,state.runners[other].socket]=[state.runners[other].socket,state.runners[i].socket];state.runners[i].candidate=state.runners[other].candidate=0;}
+// One snapshot per completed gesture; state contains JSON only.
+export function history(initial){let past=[JSON.stringify(initial)],future=[];return {record(s){const v=JSON.stringify(s);if(v!==past.at(-1)){past.push(v);if(past.length>101)past.shift();future=[];}},undo(){if(past.length>1)future.push(past.pop());return JSON.parse(past.at(-1));},redo(){if(future.length)past.push(future.pop());return JSON.parse(past.at(-1));},canUndo:()=>past.length>1,canRedo:()=>future.length>0};}

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Manifold assembly designer</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101820;color:#dfe9ef;font:14px system-ui,sans-serif}header{height:56px;display:flex;align-items:center;gap:14px;padding:0 18px;background:#18242e;border-bottom:1px solid #344551}header h1{font-size:17px;margin:0;letter-spacing:.2px}header a{color:#9aaebc;text-decoration:none;margin-left:auto}main{display:grid;grid-template-columns:340px minmax(0,1fr);height:calc(100dvh - 56px)}aside{overflow:auto;padding:16px;background:#18242e;border-right:1px solid #344551}h2{font-size:12px;text-transform:uppercase;letter-spacing:1px;color:#91a9b9;margin:18px 0 10px}button,select,input{background:#253643;color:#e5edf2;border:1px solid #46606e;border-radius:5px;padding:7px;font:inherit}button{cursor:pointer}button:hover,select:hover{border-color:#91bbd0}button:disabled{opacity:.4;cursor:default}button.active{background:#235b71;border-color:#83c0da}button:focus-visible,input:focus-visible{outline:2px solid #83c0da}input[type=number]{width:83px}input[type=checkbox]{accent-color:#78bdd5}.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}.runner{display:grid;grid-template-columns:12px 1fr auto;gap:8px;align-items:center;width:100%;text-align:left;margin:5px 0;padding:9px}.dot{width:9px;height:9px;border-radius:50%}.sub{color:#9fb3c1;font-size:12px}.good{color:#8ad6b0}.warn{color:#f7bc71}.bad{color:#ff8c85}.report{font-variant-numeric:tabular-nums;padding:9px;background:#101b23;border-radius:5px;margin:10px 0;line-height:1.65}#view{min-width:0;min-height:0;position:relative;touch-action:none;overflow:hidden}canvas{display:block}.hud{position:absolute;z-index:1;left:14px;top:14px;right:14px;display:flex;gap:5px;flex-wrap:wrap;pointer-events:none}.hud button{pointer-events:auto;background:#18242eea}.hud button.active{background:#235b71}.foot{position:absolute;bottom:14px;left:14px;right:14px;pointer-events:none;color:#c6d5df;font-size:12px;background:#14222cdd;padding:9px;border-radius:5px}.field{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}.field label{color:#a8bbc6;font-size:11px}.field input{width:100%;display:block;margin-top:3px}details{margin-top:14px}summary{cursor:pointer;color:#a9c2d1}.part{border-bottom:1px solid #354752;padding:5px;font-size:12px}.error{position:absolute;inset:60px 14px auto;padding:12px;background:#5e3636;border-radius:6px;z-index:2}
+@media(max-width:760px){main{display:flex;flex-direction:column-reverse;height:auto}aside{overflow:visible}#view{height:59dvh;min-height:330px}header{height:48px}header h1{font-size:14px}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head><body>
+<header><h1>Manifold assembly designer</h1><a href="./fabrication.html">Single runner editor</a></header>
+<main><aside>
+<div class="row"><button id="undo">Undo</button><button id="redo">Redo</button><button id="reset">Reset assembly</button></div>
+<div id="summary" class="report" aria-live="polite">Fitting runners…</div>
+<h2>Runners</h2><div id="runners"></div>
+<div class="row"><label><input type="checkbox" id="isolate"> Isolate selected</label><label><input type="checkbox" id="welds" checked> Weld lines</label></div>
+<div class="row"><label><input type="checkbox" id="lock"> Lock guide points</label><label>Socket <select id="socket"></select></label></div>
+<label>Fitted candidate <select id="candidate"></select></label>
+<div id="runner_report" class="report"></div>
+<details><summary>Selected runner cut list</summary><div id="parts"></div></details>
+<h2>Collector pose</h2>
+<div class="row"><button id="move">Move</button><button id="rotate">Rotate</button></div>
+<div class="sub">Position (mm)</div><div class="field" id="position"></div>
+<div class="sub" style="margin-top:8px">Rotation (°)</div><div class="field" id="rotation"></div>
+<h2>Stock and fixtures</h2><div class="sub">48.3 mm OD · 57 mm CLR · 90° stock bends · 22.5 mm nominal flange stubs</div>
+<div class="sub" id="asset_status" style="margin-top:8px">Loading original V10 collector…</div>
+<div class="row"><label for="collector_file" class="sub">Load original collector STL</label><input id="collector_file" type="file" accept=".stl" style="max-width:100%"></div><details><summary>Geometry assumptions</summary><p class="sub">HF-001 flange dimensions; end chamfers unmeasured. T3 outlet transition and flange envelope provisional. Tube shell clearance is sampled, not a solid interference or vehicle packaging check. No mitred joins generated in this mode.</p></details>
+</aside>
+<div id="view"><div class="hud"><button id="perspective" class="active">3D</button><button id="front">Front</button><button id="top">Top</button><button id="side">Side</button><button id="fit_view">Fit view</button></div><div class="foot" id="hint">Select a runner, then select and drag its orange guide points. Orbit with drag; zoom with scroll.</div></div>
+</main><script type="module" src="./src/manifold_view.js"></script></body></html>
