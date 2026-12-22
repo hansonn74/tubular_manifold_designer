@@ -1,0 +1,86 @@
+// Exact fixed-radius arc centres and bounded assembly search. No CAD dependencies.
+import {straight,elbow,validateRunner,joint} from './fabrication.mjs';
+import {OD,CLR,STUB,source,socket,splitElbows,sampleChain,rotate,add,sub,dist,guideError,fitRunner} from './manifold.mjs';
+const dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0),mul=(a,s)=>a.map(v=>v*s),norm=a=>Math.hypot(...a),unit=a=>{const n=norm(a);if(n<1e-8)throw Error('Degenerate segment');return mul(a,1/n);};
+const rad=x=>x*Math.PI/180,deg=x=>x*180/Math.PI;
+const angle=(a,b)=>Math.acos(Math.max(-1,Math.min(1,dot(a,b))));
+export const compactDefaults={enabled:false,maxDeviation:10,clearance:5,maxDepth:0,maxWidth:0,maxHeight:0};
+// A circular arc with a chord on the original corner: rotating each tangent
+// towards the chord by faceAngle changes sweep and trim, not the chord endpoints.
+export function fitCompactRoute(points,{radius=CLR,maxDeviation=10,faceAngle=maxDeviation/2,minStraight=0}={}){
+ if(!(radius>OD/2&&maxDeviation>=0&&maxDeviation<=10&&faceAngle>=0&&faceAngle<=maxDeviation/2&&minStraight>=0))throw Error('Invalid compact constraints');
+ const corners=[];
+ for(let i=1;i<points.length-1;i++){
+  const u=unit(sub(points[i],points[i-1])),v=unit(sub(points[i+1],points[i])),a=angle(u,v);
+  if(a<1e-7){corners.push({trim:0});continue;}
+  if(a>Math.PI-1e-5)throw Error('Reversal');
+  const f=Math.min(rad(faceAngle),a/4),sweep=a-2*f,trim=radius*Math.sin(sweep/2)/Math.cos(a/2);
+  const n=unit(add(v,u,-dot(v,u))),t=add(mul(u,Math.cos(f)),n,Math.sin(f)),bn=add(mul(n,Math.cos(f)),u,-Math.sin(f));
+  const entry=add(points[i],u,-trim),part=elbow(entry,t,bn,radius,deg(sweep));
+  if(dist(part.end,add(points[i],v,trim))>1e-6)throw Error('Arc closure');
+  corners.push({trim,part});
+ }
+ const gaps=points.slice(1).map((p,i)=>dist(p,points[i])-(corners[i-1]?.trim||0)-(corners[i]?.trim||0));
+ // Small nonzero straights are permitted but exposed in cut list. Exact zero is omitted.
+ if(gaps.some(x=>x< -1e-6||(x>1e-6&&x<minStraight)))throw Error('Overlapping trims');
+ const chain=[];let p=points[0];
+ for(const c of corners){if(!c.part)continue;if(dist(p,c.part.start)>1e-6)chain.push(straight(p,c.part.start));chain.push(c.part);p=c.part.end;}
+ if(dist(p,points.at(-1))>1e-6)chain.push(straight(p,points.at(-1)));
+ const parts=splitElbows(chain),check=validateRunner(parts,{maxDeviation,minStraight:0,minRadius:OD/2});
+ if(!check.valid)throw Error('Invalid joint');return parts;
+}
+const stub=(i,state)=>{const p=source(i,state);return straight(add(p.position,p.direction,-STUB),p.position);};
+export function routeDepth(chain,state){const pose=state.headPose,normal=rotate([0,1,0],pose.rotation);return Math.max(...sampleChain(chain,4).map(p=>dot(sub(p,pose.position),normal)))+OD/2;}
+function envelope(chain,state,settings){const pose=state.headPose,normal=rotate([0,1,0],pose.rotation),across=rotate([1,0,0],pose.rotation),up=rotate([0,0,1],pose.rotation),pts=sampleChain(chain,4).map(p=>sub(p,pose.position));for(const p of pts){const y=dot(p,normal);if(y<STUB-1e-6||settings.maxDepth&&y+OD/2>settings.maxDepth||settings.maxWidth&&Math.abs(dot(p,across))+OD/2>settings.maxWidth/2||settings.maxHeight&&Math.abs(dot(p,up))+OD/2>settings.maxHeight/2)return false;}return true;}
+export function compactRoutes(i,state,settings=state.compact??compactDefaults,limit=16){
+ const a=source(i,state),b=socket(state.runners[i].socket,state.pose),guides=state.runners[i].guides,span=dist(a.position,b.position),out=[],seen=new Set();
+ const leads=[6,12,20,30,45,57,72,90,115,145,180,span*.5,span*.8,span*1.2].filter(x=>x>0);
+
+ function attempt(points,f){try{const chain=fitCompactRoute(points,{maxDeviation:settings.maxDeviation,faceAngle:f});
+ // Do not mitre at either fixed interface: require the end tangent to remain coaxial.
+ if(angle(chain[0].startTangent,a.direction)>1e-6||angle(chain.at(-1).endTangent,b.direction)>1e-6)return;
+ if(!envelope(chain,state,settings))return;
+ const depth=routeDepth(chain,state),length=chain.reduce((s,p)=>s+p.length,0),error=guideError(chain,guides);
+ const key=chain.map(p=>[p.type,...p.end.map(v=>Math.round(v*2)),Math.round(p.sweep??0)]).join('|');
+ if(seen.has(key))return;seen.add(key);
+ const score=depth*3+length*.12+chain.length*2+(state.runners[i].locked?error*15:error*.6);
+ out.push({chain,score,length,depth,error,points,f});}catch{}}
+ const polys=(l,r,g)=>[a.position,add(a.position,a.direction,l),...g,add(b.position,b.direction,-r),b.position];
+ const mids=[[],...guides.map(g=>[g]),...guides.slice(0,-1).map((g,j)=>[g,guides[j+1]]),guides];
+ if(!state.runners[i].locked){const midpoint=mul(add(a.position,b.position),.5);const side=rotate([0,0,1],state.headPose.rotation);for(const d of [-180,-120,-65,65,120,180])mids.push([add(midpoint,side,d)]);const across=rotate([1,0,0],state.headPose.rotation);for(const d of [-100,100])mids.push([add(midpoint,across,d)]);for(const d of [-100,100])mids.push([add(add(a.position,sub(b.position,a.position),.25),side,d),add(add(a.position,sub(b.position,a.position),.75),side,d)]);}
+ for(const f of [...new Set([settings.maxDeviation/2,0])])for(const l of leads)for(const r of leads){for(const g of mids){attempt(polys(l,r,g),f);}}
+ // Locate direct elbow-to-elbow opportunities by solving the middle gap.
+ // For two-corner routes the available middle length is continuous in a lead.
+ function middleGap(l,r,f){const p=polys(l,r,[]);try{const u=unit(sub(p[1],p[0])),v=unit(sub(p[2],p[1])),w=unit(sub(p[3],p[2]));const trim=(x)=>CLR*Math.sin((x-2*Math.min(rad(f),x/4))/2)/Math.cos(x/2);return dist(p[1],p[2])-trim(angle(u,v))-trim(angle(v,w));}catch{return NaN;}}
+ for(const f of [...new Set([settings.maxDeviation/2,0])])for(const l of leads){let lo=6,prev=middleGap(l,lo,f);for(const hi of [...leads].sort((x,y)=>x-y)){let next=middleGap(l,hi,f);if(Number.isFinite(prev)&&Number.isFinite(next)&&prev*next<0){let x=lo,y=hi;for(let j=0;j<42;j++){const m=(x+y)/2;if(middleGap(l,m,f)*prev>0)x=m;else y=m;}attempt(polys(l,(x+y)/2,[]),f);}lo=hi;prev=next;}}
+ // Keep diverse routes, not only the same narrow family. Include candidates from legacy fit if within bounds.
+ for(const c of fitRunner(i,state)){if(!envelope(c.chain,state,settings))continue;const depth=routeDepth(c.chain,state),error=guideError(c.chain,guides);out.push({...c,depth,error,score:depth*3+c.length*.12+c.chain.length*2+error*(state.runners[i].locked?15:.6)});}
+ out.sort((a,b)=>a.score-b.score);
+ const chosen=[];for(const c of out){if(chosen.length>=limit)break;const mid=sampleChain(c.chain,10),distinct=chosen.every(q=>{const v=sampleChain(q.chain,10);return Math.max(...mid.map(p=>Math.min(...v.map(x=>dist(p,x)))))>8||Math.max(...v.map(p=>Math.min(...mid.map(x=>dist(p,x)))))>8;});if(distinct||chosen.length===0)chosen.push(c);}
+ const direct=out.find(c=>c.chain.some((p,j)=>j&&p.type==='elbow'&&c.chain[j-1].type==='elbow'&&dist(c.chain[j-1].end,p.start)<1e-6));if(direct&&!chosen.some(c=>c===direct)&&chosen.length>=limit)chosen[limit-1]=direct;else if(direct&&!chosen.includes(direct))chosen.push(direct);return chosen;
+}
+// Closest distance of two finite segments; robust for parallel segments.
+function segDist(p,q,r,s){const u=sub(q,p),v=sub(s,r),w=sub(p,r),a=dot(u,u),b=dot(u,v),c=dot(v,v),d=dot(u,w),e=dot(v,w),D=a*c-b*b;let x=D>1e-12?Math.max(0,Math.min(1,(b*e-c*d)/D)):0;let y=c>1e-12?(b*x+e)/c:0;if(y<0||y>1){y=Math.max(0,Math.min(1,y));x=a>1e-12?Math.max(0,Math.min(1,(b*y-d)/a)):0;}return norm(add(add(w,u,x),v,-y));}
+export function sampledClearance(a,b,min=5){let d=Infinity;for(const p of a)for(const q of b)d=Math.min(d,dist(p,q));if(d>OD+min+5)return d-OD;for(let i=1;i<a.length;i++)for(let j=1;j<b.length;j++){if(dist(a[i-1],b[j-1])>d+10)continue;d=Math.min(d,segDist(a[i-1],a[i],b[j-1],b[j]));}return d-OD-.12;}
+// Fixed fixture poses; choose a distinct socket per runner and one candidate per socket.
+// Search is bounded and never returns a known colliding or incomplete assembly.
+function meetsClearance(a,b,min){
+ const threshold=OD+min+.12, threshold2=threshold*threshold,near=(threshold+10)**2;
+ for(let i=0;i<a.length;i++)for(let j=0;j<b.length;j++){
+  const p=a[i],q=b[j],d=(p[0]-q[0])**2+(p[1]-q[1])**2+(p[2]-q[2])**2;
+  if(d<threshold2)return false;
+  if(i&&j&&d<near&&segDist(a[i-1],p,b[j-1],q)<threshold)return false;
+ }
+ return true;
+}
+export async function compactAssembly(state,settings=state.compact??compactDefaults,{progress=()=>{},maxNodes=120000,limit=12}={}){
+ const pools=[];for(let i=0;i<5;i++){const row=[];for(let j=0;j<5;j++){if(state.runners[i].locked&&j!==state.runners[i].socket)continue;const s=structuredClone(state);s.runners[i].socket=j;const opts=compactRoutes(i,s,settings,16);opts.forEach((c,k)=>{if(k>=limit&&!(k===opts.length-1&&c.chain.some((p,j)=>j&&p.type==='elbow'&&c.chain[j-1].type==='elbow')))return;row.push({...c,i,j,k,samples:sampleChain([stub(i,s),...c.chain],5),id:i+':'+j+':'+k});});await new Promise(r=>setTimeout(r,0));}row.sort((a,b)=>a.depth-b.depth||a.length-b.length);pools.push(row);progress(i+1,5);}
+ if(pools.some(p=>!p.length))return {ok:false,reason:'At least one runner has no candidate within constraints',nodes:0};
+ const order=[0,1,2,3,4].sort((a,b)=>pools[a].length-pools[b].length),cache=new Map();let best=null,nodes=0;
+ function compatible(a,b){const key=[a.id,b.id].sort().join('|');if(!cache.has(key))cache.set(key,meetsClearance(a.samples,b.samples,settings.clearance));return cache.get(key);}
+ function visit(chosen,used,depth,length,pieces){if(nodes++>=maxNodes)return;if(best&&(depth>best.depth+1e-6||depth===best.depth&&length>=best.length))return;if(chosen.length===5){const score=[depth,length,pieces];if(!best||depth<best.depth-1e-6||Math.abs(depth-best.depth)<1e-6&&(length<best.length||length===best.length&&pieces<best.pieces))best={depth,length,pieces,chosen:[...chosen]};return;}
+  for(const c of pools[order[chosen.length]]){if(nodes>=maxNodes)break;if(used.has(c.j)||chosen.some(q=>!compatible(q,c)))continue;used.add(c.j);visit([...chosen,c],used,Math.max(depth,c.depth),length+c.length,pieces+c.chain.length);used.delete(c.j);}}
+ visit([],new Set(),0,0,0);
+ return best?{ok:true,nodes,depth:best.depth,length:best.length,assignments:best.chosen.sort((a,b)=>a.i-b.i).map(c=>({socket:c.j,candidate:c.k}))}:{ok:false,nodes,reason:nodes>=maxNodes?'Search budget exhausted; no compatible assembly found':'No compatible assembly found for these poses'};
+}
+export function maxJointDeviation(chain){return chain.slice(1).reduce((m,p,i)=>Math.max(m,joint(chain[i],p).deviation),0);}

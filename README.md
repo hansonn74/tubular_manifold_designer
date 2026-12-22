@@ -32,3 +32,6 @@ The original V10 collector asset is loaded automatically if placed at
 The file is not bundled in Git; use the original 55,926-triangle STL from the CAD project Library.
 Without it the five exact socket rings remain visible and routing still works.
 See [Phase 3 Increment 1](docs/phase_03_increment_01.md).
+
+## Phase 3 — Increment 2
+Open `manifold.html`, place both fixtures, and choose **Compact fabrication** for compact individual fits or **Compact assembly** to search compatible socket assignments and route combinations without moving fixtures. Adjust the joint, clearance and envelope settings as needed. Successful searches can be undone; cancelled/failed searches do not change the assembly. See [compact routing notes](docs/phase_03_increment_02.md).
