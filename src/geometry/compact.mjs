@@ -1,6 +1,7 @@
 // Exact fixed-radius arc centres and bounded assembly search. No CAD dependencies.
 import {straight,elbow,validateRunner,joint} from './fabrication.mjs';
-import {OD,CLR,STUB,source,socket,splitElbows,sampleChain,rotate,add,sub,dist,guideError,fitRunner} from './manifold.mjs';
+import {OD,CLR,STUB,stubChain,stubLength,source,socket,splitElbows,sampleChain,rotate,add,sub,dist,guideError,fitRunner} from './manifold.mjs';
+import {topologyOf,hasLoop,topologyRoutes,honoursGuides,autoPlaceLoop,bridgeRoutes,selfClear} from './topology.mjs';
 const dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0),mul=(a,s)=>a.map(v=>v*s),norm=a=>Math.hypot(...a),unit=a=>{const n=norm(a);if(n<1e-8)throw Error('Degenerate segment');return mul(a,1/n);};
 const rad=x=>x*Math.PI/180,deg=x=>x*180/Math.PI;
 const angle=(a,b)=>Math.acos(Math.max(-1,Math.min(1,dot(a,b))));
@@ -29,32 +30,36 @@ export function fitCompactRoute(points,{radius=CLR,maxDeviation=10,faceAngle=max
  const parts=splitElbows(chain),check=validateRunner(parts,{maxDeviation,minStraight:0,minRadius:OD/2});
  if(!check.valid)throw Error('Invalid joint');return parts;
 }
-const stub=(i,state)=>{const p=source(i,state);return straight(add(p.position,p.direction,-STUB),p.position);};
+
 export function routeDepth(chain,state){const pose=state.headPose,normal=rotate([0,1,0],pose.rotation);return Math.max(...sampleChain(chain,4).map(p=>dot(sub(p,pose.position),normal)))+OD/2;}
-function envelope(chain,state,settings){const pose=state.headPose,normal=rotate([0,1,0],pose.rotation),across=rotate([1,0,0],pose.rotation),up=rotate([0,0,1],pose.rotation),pts=sampleChain(chain,4).map(p=>sub(p,pose.position));for(const p of pts){const y=dot(p,normal);if(y<STUB-1e-6||settings.maxDepth&&y+OD/2>settings.maxDepth||settings.maxWidth&&Math.abs(dot(p,across))+OD/2>settings.maxWidth/2||settings.maxHeight&&Math.abs(dot(p,up))+OD/2>settings.maxHeight/2)return false;}return true;}
+export function envelope(chain,state,settings){const pose=state.headPose,normal=rotate([0,1,0],pose.rotation),across=rotate([1,0,0],pose.rotation),up=rotate([0,0,1],pose.rotation);for(const g of chain){const n=Math.max(1,Math.ceil(g.length/4));for(let j=0;j<=n;j++){const f=j/n,p=sub(g.type==='elbow'?g.point(f):add(g.start,sub(g.end,g.start),f),pose.position),t=g.type==='straight'?g.startTangent:unit(sub(g.point(Math.min(1,f+1e-5)),g.point(Math.max(0,f-1e-5)))),y=dot(p,normal),axialRadius=OD/2*Math.sqrt(Math.max(0,1-dot(t,normal)**2));if(y-axialRadius<-.05||settings.maxDepth&&y+OD/2>settings.maxDepth||settings.maxWidth&&Math.abs(dot(p,across))+OD/2>settings.maxWidth/2||settings.maxHeight&&Math.abs(dot(p,up))+OD/2>settings.maxHeight/2)return false;}}return true;}
+export function placeLoop(i,state,settings=state.compact??compactDefaults){return autoPlaceLoop(i,state,settings,fitCompactRoute,routeDepth,envelope);}
 export function compactRoutes(i,state,settings=state.compact??compactDefaults,limit=16){
+ const topology=topologyOf(state.runners[i]);if(hasLoop(state.runners[i]))return topologyRoutes(i,state,settings,limit,fitCompactRoute,routeDepth,envelope);
  const a=source(i,state),b=socket(state.runners[i].socket,state.pose),guides=state.runners[i].guides,span=dist(a.position,b.position),out=[],seen=new Set();
  const leads=[6,12,20,30,45,57,72,90,115,145,180,span*.5,span*.8,span*1.2].filter(x=>x>0);
 
  function attempt(points,f){try{const chain=fitCompactRoute(points,{maxDeviation:settings.maxDeviation,faceAngle:f});
  // Do not mitre at either fixed interface: require the end tangent to remain coaxial.
  if(angle(chain[0].startTangent,a.direction)>1e-6||angle(chain.at(-1).endTangent,b.direction)>1e-6)return;
- if(!envelope(chain,state,settings))return;
+ if(!envelope(chain,state,settings)||topology==='custom'&&!honoursGuides(chain,guides,state.runners[i].guideTolerance??10))return;
  const depth=routeDepth(chain,state),length=chain.reduce((s,p)=>s+p.length,0),error=guideError(chain,guides);
  const key=chain.map(p=>[p.type,...p.end.map(v=>Math.round(v*2)),Math.round(p.sweep??0)]).join('|');
  if(seen.has(key))return;seen.add(key);
  const score=depth*3+length*.12+chain.length*2+(state.runners[i].locked?error*15:error*.6);
  out.push({chain,score,length,depth,error,points,f});}catch{}}
  const polys=(l,r,g)=>[a.position,add(a.position,a.direction,l),...g,add(b.position,b.direction,-r),b.position];
- const mids=[[],...guides.map(g=>[g]),...guides.slice(0,-1).map((g,j)=>[g,guides[j+1]]),guides];
- if(!state.runners[i].locked){const midpoint=mul(add(a.position,b.position),.5);const side=rotate([0,0,1],state.headPose.rotation);for(const d of [-180,-120,-65,65,120,180])mids.push([add(midpoint,side,d)]);const across=rotate([1,0,0],state.headPose.rotation);for(const d of [-100,100])mids.push([add(midpoint,across,d)]);for(const d of [-100,100])mids.push([add(add(a.position,sub(b.position,a.position),.25),side,d),add(add(a.position,sub(b.position,a.position),.75),side,d)]);}
+ const mids=topology==='custom'?[guides]:[[],...guides.map(g=>[g]),...guides.slice(0,-1).map((g,j)=>[g,guides[j+1]]),guides];
+ if(topology!=='custom'&&!state.runners[i].locked){const midpoint=mul(add(a.position,b.position),.5);const side=rotate([0,0,1],state.headPose.rotation);for(const d of [-180,-120,-65,65,120,180])mids.push([add(midpoint,side,d)]);const across=rotate([1,0,0],state.headPose.rotation);for(const d of [-100,100])mids.push([add(midpoint,across,d)]);for(const d of [-100,100])mids.push([add(add(a.position,sub(b.position,a.position),.25),side,d),add(add(a.position,sub(b.position,a.position),.75),side,d)]);}
  for(const f of [...new Set([settings.maxDeviation/2,0])])for(const l of leads)for(const r of leads){for(const g of mids){attempt(polys(l,r,g),f);}}
  // Locate direct elbow-to-elbow opportunities by solving the middle gap.
  // For two-corner routes the available middle length is continuous in a lead.
  function middleGap(l,r,f){const p=polys(l,r,[]);try{const u=unit(sub(p[1],p[0])),v=unit(sub(p[2],p[1])),w=unit(sub(p[3],p[2]));const trim=(x)=>CLR*Math.sin((x-2*Math.min(rad(f),x/4))/2)/Math.cos(x/2);return dist(p[1],p[2])-trim(angle(u,v))-trim(angle(v,w));}catch{return NaN;}}
  for(const f of [...new Set([settings.maxDeviation/2,0])])for(const l of leads){let lo=6,prev=middleGap(l,lo,f);for(const hi of [...leads].sort((x,y)=>x-y)){let next=middleGap(l,hi,f);if(Number.isFinite(prev)&&Number.isFinite(next)&&prev*next<0){let x=lo,y=hi;for(let j=0;j<42;j++){const m=(x+y)/2;if(middleGap(l,m,f)*prev>0)x=m;else y=m;}attempt(polys(l,(x+y)/2,[]),f);}lo=hi;prev=next;}}
+ // Analytic fixed-radius two-arc solution family; broadens tight direct routing.
+ if(topology==='direct')for(const c of bridgeRoutes(a,b,settings,fitCompactRoute,16)){if(!c.chain.length||!envelope(c.chain,state,settings)||!selfClear([...stubChain(i,state),...c.chain]))continue;const depth=routeDepth(c.chain,state),error=guideError(c.chain,guides);out.push({...c,depth,error,score:depth*3+c.length*.12+c.chain.length*2+error*(state.runners[i].locked?15:.6)});}
  // Keep diverse routes, not only the same narrow family. Include candidates from legacy fit if within bounds.
- for(const c of fitRunner(i,state)){if(!envelope(c.chain,state,settings))continue;const depth=routeDepth(c.chain,state),error=guideError(c.chain,guides);out.push({...c,depth,error,score:depth*3+c.length*.12+c.chain.length*2+error*(state.runners[i].locked?15:.6)});}
+ for(const c of fitRunner(i,state)){if(!envelope(c.chain,state,settings)||topology==='custom'&&!honoursGuides(c.chain,guides,state.runners[i].guideTolerance??10))continue;const depth=routeDepth(c.chain,state),error=guideError(c.chain,guides);out.push({...c,depth,error,score:depth*3+c.length*.12+c.chain.length*2+error*(state.runners[i].locked?15:.6)});}
  out.sort((a,b)=>a.score-b.score);
  const chosen=[];for(const c of out){if(chosen.length>=limit)break;const mid=sampleChain(c.chain,10),distinct=chosen.every(q=>{const v=sampleChain(q.chain,10);return Math.max(...mid.map(p=>Math.min(...v.map(x=>dist(p,x)))))>8||Math.max(...v.map(p=>Math.min(...mid.map(x=>dist(p,x)))))>8;});if(distinct||chosen.length===0)chosen.push(c);}
  const direct=out.find(c=>c.chain.some((p,j)=>j&&p.type==='elbow'&&c.chain[j-1].type==='elbow'&&dist(c.chain[j-1].end,p.start)<1e-6));if(direct&&!chosen.some(c=>c===direct)&&chosen.length>=limit)chosen[limit-1]=direct;else if(direct&&!chosen.includes(direct))chosen.push(direct);return chosen;
@@ -74,7 +79,7 @@ function meetsClearance(a,b,min){
  return true;
 }
 export async function compactAssembly(state,settings=state.compact??compactDefaults,{progress=()=>{},maxNodes=120000,limit=12}={}){
- const pools=[];for(let i=0;i<5;i++){const row=[];for(let j=0;j<5;j++){if(state.runners[i].locked&&j!==state.runners[i].socket)continue;const s=structuredClone(state);s.runners[i].socket=j;const opts=compactRoutes(i,s,settings,16);opts.forEach((c,k)=>{if(k>=limit&&!(k===opts.length-1&&c.chain.some((p,j)=>j&&p.type==='elbow'&&c.chain[j-1].type==='elbow')))return;row.push({...c,i,j,k,samples:sampleChain([stub(i,s),...c.chain],5),id:i+':'+j+':'+k});});await new Promise(r=>setTimeout(r,0));}row.sort((a,b)=>a.depth-b.depth||a.length-b.length);pools.push(row);progress(i+1,5);}
+ const pools=[];for(let i=0;i<5;i++){const row=[];for(let j=0;j<5;j++){if(state.runners[i].locked&&j!==state.runners[i].socket)continue;const s=structuredClone(state);s.runners[i].socket=j;const opts=compactRoutes(i,s,settings,16);opts.forEach((c,k)=>{if(k>=limit&&!(k===opts.length-1&&c.chain.some((p,j)=>j&&p.type==='elbow'&&c.chain[j-1].type==='elbow')))return;row.push({...c,i,j,k,samples:sampleChain([...stubChain(i,s),...c.chain],5),id:i+':'+j+':'+k});});await new Promise(r=>setTimeout(r,0));}row.sort((a,b)=>a.depth-b.depth||a.length-b.length);pools.push(row);progress(i+1,5);}
  if(pools.some(p=>!p.length))return {ok:false,reason:'At least one runner has no candidate within constraints',nodes:0};
  const order=[0,1,2,3,4].sort((a,b)=>pools[a].length-pools[b].length),cache=new Map();let best=null,nodes=0;
  function compatible(a,b){const key=[a.id,b.id].sort().join('|');if(!cache.has(key))cache.set(key,meetsClearance(a.samples,b.samples,settings.clearance));return cache.get(key);}

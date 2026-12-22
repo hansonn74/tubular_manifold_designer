@@ -35,3 +35,6 @@ See [Phase 3 Increment 1](docs/phase_03_increment_01.md).
 
 ## Phase 3 — Increment 2
 Open `manifold.html`, place both fixtures, and choose **Compact fabrication** for compact individual fits or **Compact assembly** to search compatible socket assignments and route combinations without moving fixtures. Adjust the joint, clearance and envelope settings as needed. Successful searches can be undone; cancelled/failed searches do not change the assembly. See [compact routing notes](docs/phase_03_increment_02.md).
+
+## Phase 3 — Increment 3
+Select a runner, choose **180° return**, **270° loop** or **Required guides**, and edit the loop pose or guides. **Find loop position** seeds a fixed stock-elbow return; **Move loop** and **Rotate loop** allow freehand placement. Adjust loop extension and head stub length, including zero. Global compact search retains these explicit topologies and poses. See [topology notes](docs/phase_03_increment_03.md).

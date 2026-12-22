@@ -18,7 +18,10 @@
 <div class="row"><button id="compact_assembly">Compact assembly</button><button id="cancel_compact" disabled>Cancel</button></div><div class="sub" id="compact_status" role="status"></div>
 <h2>Runners</h2><div id="runners"></div>
 <div class="row"><label><input type="checkbox" id="isolate"> Isolate selected</label><label><input type="checkbox" id="welds" checked> Weld lines</label></div>
-<div class="row"><label><input type="checkbox" id="lock"> Lock guide points</label><label>Socket <select id="socket"></select></label></div>
+<div class="row"><label><input type="checkbox" id="lock"> Lock guide / loop</label><label>Socket <select id="socket"></select></label></div>
+<div class="row"><label>Topology <select id="topology"><option value="direct">Direct / guides</option><option value="u_turn">180° return</option><option value="loop">270° loop</option><option value="custom">Required guides</option></select></label></div>
+<div class="row"><label>Head stub mm <input id="stub_length" type="number" min="0" max="100" step="2.5" value="22.5"></label><label id="guide_tol_label">Guide tolerance mm <input id="guide_tol" type="number" min="1" max="50" value="10"></label></div>
+<div id="loop_controls" hidden><div class="row"><button id="loop_move">Move loop</button><button id="loop_rotate">Rotate loop</button><button id="loop_auto">Find loop position</button></div><label>Loop extension mm <input id="loop_span" type="number" min="0" max="250" step="5" value="0"></label><div class="sub" id="loop_status" role="status"></div><div class="sub">Orange loop is fixed topology; connections refit when released. Stock radius stays 57 mm; extension adds a straight to the loop.</div></div>
 <label>Fitted candidate <select id="candidate"></select></label>
 <div id="runner_report" class="report"></div>
 <details><summary>Selected runner cut list</summary><div id="parts"></div></details>
@@ -26,7 +29,7 @@
 <div class="row"><button id="move">Move collector</button><button id="rotate">Rotate collector</button></div>
 <div class="sub">Position (mm)</div><div class="field" id="position"></div>
 <div class="sub" style="margin-top:8px">Rotation (°)</div><div class="field" id="rotation"></div>
-<h2>Stock and fixtures</h2><div class="sub">48.3 mm OD · 57 mm CLR · 90° stock bends · 22.5 mm nominal flange stubs</div>
+<h2>Stock and fixtures</h2><div class="sub">48.3 mm OD · 57 mm CLR · 90° stock bends · adjustable flange stubs</div>
 <div class="sub" id="asset_status" style="margin-top:8px">Loading original V10 collector…</div>
 <div class="row"><label for="collector_file" class="sub">Load original collector STL</label><input id="collector_file" type="file" accept=".stl" style="max-width:100%"></div><details><summary>Geometry assumptions</summary><p class="sub">HF-001 flange dimensions; end chamfers unmeasured. T3 outlet transition and flange envelope provisional. Tube shell clearance is sampled, not a solid interference or vehicle packaging check. Compact mode uses theoretical symmetric mitres, not verified weld geometry. Assembly search checks runner-to-runner clearance only; fixture and engine bay interference require separate checks.</p></details>
 </aside>

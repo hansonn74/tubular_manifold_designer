@@ -1,2 +1,2 @@
-import {compactAssembly} from './geometry/compact.mjs';
-self.onmessage=async({data})=>{try{const result=await compactAssembly(data.state,data.settings,{progress:(done,total)=>self.postMessage({type:'progress',done,total})});self.postMessage({type:'result',result});}catch(e){self.postMessage({type:'error',message:e.message});}};
+import {compactAssembly,placeLoop} from './geometry/compact.mjs';
+self.onmessage=async({data})=>{try{if(data.action==='loop'){const best=placeLoop(data.index,data.state,data.settings);self.postMessage({type:'loop_result',config:best?.config??null});return;}const result=await compactAssembly(data.state,data.settings,{progress:(done,total)=>self.postMessage({type:'progress',done,total})});self.postMessage({type:'result',result});}catch(e){self.postMessage({type:'error',message:e.message});}};
