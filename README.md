@@ -26,7 +26,7 @@ Three.js and TypeScript planned. Arbitrary dimensions for interaction testing on
 Run `python -m http.server 8000` from the repository root and open
 `http://localhost:8000/manifold.html`. The page uses the same pinned Three.js CDN as the previous editors.
 
-Select a runner and drag the orange guide points; select Move/Rotate to change the collector pose.
+Select a runner and drag the orange guide points; use Move/Rotate on either the head flange or the collector. Both fixture bodies can also be selected directly in the viewport. The corresponding position and rotation fields provide precise placement.
 The original V10 collector asset is loaded automatically if placed at
 `assets/v10_5into1_clickfit_collector.stl`, or choose it with the local file picker.
 The file is not bundled in Git; use the original 55,926-triangle STL from the CAD project Library.
