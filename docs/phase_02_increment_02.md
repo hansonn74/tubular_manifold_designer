@@ -1,0 +1,2 @@
+# Manual fabrication editor
+Open /fabrication.html using the existing local HTTP server. Test adding/removing components, length, sweep, radius, roll and signed joint deviation, outlet residuals, and tolerance warnings. Inlet position and direction fixed; outlet is a target only. No automatic closure, exact mitred surfaces, collision checks, persistence or browser verification yet. Elbow radii are arbitrary rather than a stock catalogue. Roll is relative to the transported local frame. The original freeform editor is unchanged.
