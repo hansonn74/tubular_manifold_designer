@@ -1,0 +1,3 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {searchRoutes} from '../src/geometry/route_search.mjs';
+test('default offset parallel ports',()=>{const a=[0,40,0],b=[180,160,0],p=[a,[30,40,0],[45,70,30],[90,100,30],[135,130,30],[150,160,0],b];const c=searchRoutes(p,[1,0,0],[1,0,0]);assert.ok(c.length>0);for(const v of c){assert.deepEqual(v.chain[0].start,a);assert.ok(Math.hypot(...v.chain.at(-1).end.map((x,i)=>x-b[i]))<1e-6);}});
+test('reject tube wider than bend diameter',()=>assert.equal(searchRoutes([[0,0,0],[30,0,0],[70,70,0],[100,100,0],[130,100,0]],[1,0,0],[1,0,0],150).length,0));
