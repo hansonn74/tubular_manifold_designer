@@ -1,0 +1,3 @@
+# Increment 3
+User confirmed all ten increment 2 desktop checks passed. No independent browser verification. User rejected manual chain as primary routing interface; retain for inspection.
+Default elbow CLR 57 mm; OD unchanged. Source/target generic rectangular envelopes, one configurable port each. XYZ Euler degrees, local +X is forward flow for both ports; port offset in local coordinates. Component body extends upstream for source, downstream for target. Both initially locked; unlock to edit. Port OD mismatch is reported, not solved. Fixture envelopes are illustrative, not actual flanges or collision geometry. No persistence or automatic closure yet. Test fixture pose, dimensions, port offset, lock, and residual changes. Next: draggable route and inverse fitting.
