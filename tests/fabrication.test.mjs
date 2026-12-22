@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {straight,elbow,joint,validateRunner} from '../src/geometry/fabrication.mjs';
+const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-7,`${a} != ${b}`);
+test('straight length and direction',()=>{const p=straight([0,0,0],[30,40,0]);near(p.length,50);near(p.endTangent[0],.6);});
+test('90 degree elbow',()=>{const p=elbow([0,0,0],[1,0,0],[0,1,0],60,90);near(p.end[0],60);near(p.end[1],60);near(p.length,30*Math.PI);near(p.endTangent[1],1);});
+test('partial elbow',()=>{const p=elbow([0,0,0],[1,0,0],[0,1,0],60,45);near(p.length,15*Math.PI);near(p.endTangent[0],Math.SQRT1_2);});
+test('10 degree joint accepts 5 degree mitres',()=>{const a=straight([0,0,0],[50,0,0]);const b=straight(a.end,[50+50*Math.cos(Math.PI/18),50*Math.sin(Math.PI/18),0]);const j=joint(a,b);near(j.mitreEach,5);assert.ok(j.valid);assert.equal(joint(a,b,{maxDeviation:5}).valid,false);});
+test('gap rejected',()=>{assert.equal(joint(straight([0,0,0],[50,0,0]),straight([51,0,0],[100,0,0])).valid,false);});
+test('short straight rejected',()=>{assert.equal(validateRunner([straight([0,0,0],[5,0,0])]).valid,false);});
+test('degenerate directions rejected',()=>{assert.throws(()=>straight([0,0,0],[0,0,0]));assert.throws(()=>elbow([0,0,0],[1,0,0],[1,0,0],60,90));});
