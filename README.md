@@ -49,3 +49,6 @@ Use **V14 freeform parallel mouths** as a compact starting point, not a prescrib
 
 ## Follow-on workstream — exhaust routing and silencer placement
 After the manifold workflow is proven, adapt the reusable routing, component pose, joint and clearance engines for underbody exhaust layout. Support multiple fixed/adjustable fixtures, pipe diameters, stock bends, reducers, Y-pieces, catalysts, valves and silencers with independent orientations, clearance envelopes and modular routing. First target: the Mondeo AWD exhaust and Double-Y/silencer packaging. This is a recorded future workstream, not functionality delivered by Increment 5.
+
+### Default collector location
+New assemblies and Reset assembly use outlet datum X = 50.367139801453135 mm, Y = 112.9424019523824 mm, Z = -81.68530638283204 mm, taken from the user export dated 2026-12-23. Collector type and routing settings are unchanged; use Compact fabrication for difficult direct routes. Existing imports and the historical V12 trial retain their original poses.
