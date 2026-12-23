@@ -1,4 +1,4 @@
-import {MAX_PIECES} from './pieces.mjs';
+import {MAX_PIECES,materialisePieces} from './pieces.mjs';
 // Versioned, data-only assembly interchange. Solver results are evidence, not inputs.
 import {compactDefaults,maxJointDeviation,routeDepth} from './compact.mjs';
 import {COLLECTOR_TYPES,collectorPreset} from './collector.mjs';
@@ -72,12 +72,18 @@ export function fitDiagnostics(state,fits){
  return {runners,clearance:clearance(fits.map(f=>f.chain),state),fitted:runners.filter(r=>r.status==='fitted').length};
 }
 export function exportAssembly(state,fits,{view,assetLoaded=false,status={},recentAttempts=[]}={}){
- return JSON.stringify({format:ASSEMBLY_FORMAT,version:ASSEMBLY_VERSION,exportedAt:new Date().toISOString(),solverRevision:'phase_03_increment_13',units:{length:'mm',angle:'degrees'},tube:{od:OD,clr:CLR,stockSweep:STOCK_SWEEP},state:validateState(state),...(view?{view:validateView(view)}:{}),assets:{v10CollectorLoaded:assetLoaded},diagnostics:{...fitDiagnostics(state,fits),status},recentAttempts:recentAttempts.slice(-20)},null,2);
+ return JSON.stringify({format:ASSEMBLY_FORMAT,version:ASSEMBLY_VERSION,exportedAt:new Date().toISOString(),solverRevision:'phase_03_increment_14',units:{length:'mm',angle:'degrees'},tube:{od:OD,clr:CLR,stockSweep:STOCK_SWEEP},state:validateState(state),...(view?{view:validateView(view)}:{}),assets:{v10CollectorLoaded:assetLoaded},diagnostics:{...fitDiagnostics(state,fits),status},recentAttempts:recentAttempts.slice(-20)},null,2);
 }
 export function parseAssembly(text){
  if(typeof text!=='string'||text.length>MAX_FILE_BYTES)throw Error('Assembly file too large');
  let data;try{data=JSON.parse(text);}catch{throw Error('Invalid assembly JSON');}
  object(data,'file');if(data.format!==ASSEMBLY_FORMAT)throw Error('Not a manifold assembly file');
  if(data.version!==ASSEMBLY_VERSION)throw Error('Unsupported assembly version: '+String(data.version));
- return {state:validateState(data.state),view:validateView(data.view)};
+ const state=validateState(data.state);
+ // Legacy explicit runners start after a separate inlet lead. Preserve
+ // every weld and pose by folding that lead into the piece list on load.
+ if(data.solverRevision!=='phase_03_increment_14')state.runners.forEach((r,i)=>{
+  if(r.topology==='pieces'&&stubLength(i,state)>1e-7){r.pieces=materialisePieces(i,state);r.stub=0;r.candidate=0;}
+ });
+ return {state,view:validateView(data.view)};
 }

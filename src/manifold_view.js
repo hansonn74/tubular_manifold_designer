@@ -1,14 +1,14 @@
-import {buildPieceChain,encodePieces,newPiece,MAX_PIECES} from './geometry/pieces.mjs';
+import {buildPieceChain,materialisePieces,newPiece,MAX_PIECES} from './geometry/pieces.mjs';
 import * as T from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {TransformControls} from 'three/addons/controls/TransformControls.js';
 import {STLLoader} from 'three/addons/loaders/STLLoader.js';
-import {OD,CLR,STOCK_SWEEP,STUB,stubLength,stubChain,HEAD,T3,source,socket,routePoints,fitRunner,clearance,guideError,add,rotate,makeState,changeSocket,history,dist} from './geometry/manifold.mjs';
+import {OD,CLR,STOCK_SWEEP,stubLength,stubChain,HEAD,T3,source,socket,routePoints,fitRunner,clearance,guideError,add,rotate,makeState,changeSocket,history,dist} from './geometry/manifold.mjs';
 import {compactDefaults,compactRoutes,reconnectPieces,bestSplineRoutes,maxJointDeviation,routeDepth,v12Trial} from './geometry/compact.mjs';
 import {topologyOf,hasLoop,loopTemplate,loopSeed} from './geometry/topology.mjs';
 import {collectorPreset,specFor,localMouth,mouthClearance,mouthSpan,resizeMouths,radialInclination,commonRadialInclination,t3Frame,mergeRings,MERGE_OUTLET_RADIUS,collectorDepth,fixtureWithinEnvelope,withCollectorPreset,endMode,setEndMode,moveEndWorld,effectivePort} from './geometry/collector.mjs';
 import {joint,straight,elbow} from './geometry/fabrication.mjs';
-import {splineControls,splinePoint,splineSamples,polylineLength,seedSpline,seedSplineSegments,splineGuideSummary,nearestSplinePoint,grabSpline,moveSplineKnot,pullSpline,prepareTubeDrag,bendTubeDrag,shiftSplineStart,MAX_SPLINE_SEGMENTS} from './geometry/spline.mjs';
+import {splineControls,splinePoint,splineSamples,polylineLength,seedSpline,seedSplineSegments,splineGuideSummary,nearestSplinePoint,grabSpline,moveSplineKnot,pullSpline,prepareTubeDrag,bendTubeDrag,MAX_SPLINE_SEGMENTS} from './geometry/spline.mjs';
 import {exportAssembly,parseAssembly,MAX_FILE_BYTES} from './geometry/assembly_io.mjs';
 const $=id=>document.getElementById(id),V=p=>new T.Vector3(...p),rad=T.MathUtils.degToRad,deg=T.MathUtils.radToDeg;
 const colors=[0x86b8d8,0xd4a26e,0x8fc0a5,0xb0a1df,0xd58992];
@@ -89,7 +89,7 @@ function drawSpline(i){
  const c=splineControls(i,state),curve=new (class extends T.Curve{getPoint(t){return V(splinePoint(c,t));}})();
  const mesh=new T.Mesh(new T.TubeGeometry(curve,Math.max(80,c.length*12),OD/2,16,false),material(colors[i],{transparent:true,opacity:i===selected?.82:.40,depthWrite:false,side:T.DoubleSide}));g.add(mesh);
 }
-function drawRoutes(){updateEndMarkers();for(let i=0;i<5;i++){const g=routeGroups[i],w=weldGroups[i],f=fits[i];clear(g);clear(w);const p=source(i,state);for(const part of stubChain(i,state)){g.add(tube(part,colors[i]));w.add(ring(p.position,p.direction));}const visibleChain=f.chain??(topologyOf(state.runners[i])==='pieces'?buildPieceChain(i,state):null);if(visibleChain?.length){visibleChain.forEach((part,j)=>{const prev=j?joint(visibleChain[j-1],part):null,next=j<visibleChain.length-1?joint(part,visibleChain[j+1]):null;const mesh=tube(part,i===selected&&j===selectedPiece?0xffae46:f.stale?0xa47d43:colors[i],prev?.deviation>.001?prev.planeNormal:null,next?.deviation>.001?next.planeNormal:null);mesh.userData.pieceIndex=j;if(!f.chain){mesh.material.transparent=true;mesh.material.opacity=.7;}g.add(mesh);if(j)w.add(prev.deviation>.001?mitreRing(part.start,part.startTangent,prev.planeNormal):ring(part.start,part.startTangent));});const end=visibleChain.at(-1);w.add(ring(end.end,end.endTangent));if(!f.chain){const geo=new T.BufferGeometry().setFromPoints([V(end.end),V(socket(state.runners[i].socket,state.pose).position)]),line=new T.Line(geo,new T.LineDashedMaterial({color:0xff8c85,dashSize:5,gapSize:4}));line.computeLineDistances();g.add(line);}}const visible=!$('isolate').checked||i===selected;g.visible=visible;w.visible=visible&&$('welds').checked;drawSpline(i);}syncLoopPreview();}
+function drawRoutes(){updateEndMarkers();for(let i=0;i<5;i++){const g=routeGroups[i],w=weldGroups[i],f=fits[i];clear(g);clear(w);const p=source(i,state),lead=stubChain(i,state);for(const part of lead){const mesh=tube(part,i===selected&&selectedPiece===0?0xffae46:colors[i]);mesh.userData.headStraight=true;mesh.userData.pieceIndex=0;g.add(mesh);w.add(ring(p.position,p.direction));}const visibleChain=f.chain??(topologyOf(state.runners[i])==='pieces'?buildPieceChain(i,state):null);if(visibleChain?.length){visibleChain.forEach((part,j)=>{const prev=j?joint(visibleChain[j-1],part):null,next=j<visibleChain.length-1?joint(part,visibleChain[j+1]):null;const mesh=tube(part,i===selected&&j+lead.length===selectedPiece?0xffae46:f.stale?0xa47d43:colors[i],prev?.deviation>.001?prev.planeNormal:null,next?.deviation>.001?next.planeNormal:null);mesh.userData.pieceIndex=j+lead.length;if(!f.chain){mesh.material.transparent=true;mesh.material.opacity=.7;}g.add(mesh);if(j)w.add(prev.deviation>.001?mitreRing(part.start,part.startTangent,prev.planeNormal):ring(part.start,part.startTangent));});const end=visibleChain.at(-1);w.add(ring(end.end,end.endTangent));if(!f.chain){const geo=new T.BufferGeometry().setFromPoints([V(end.end),V(socket(state.runners[i].socket,state.pose).position)]),line=new T.Line(geo,new T.LineDashedMaterial({color:0xff8c85,dashSize:5,gapSize:4}));line.computeLineDistances();g.add(line);}}const visible=!$('isolate').checked||i===selected;g.visible=visible;w.visible=visible&&$('welds').checked;drawSpline(i);}syncLoopPreview();}
 function guideDisplay(){const r=state.runners[selected],loop=hasLoop(r)&&r.loop;loopGhost.visible=!!loop&&(mode==='guide'||mode.startsWith('loop_'));if(loop){loopGhost.position.copy(V(r.loop.position));loopGhost.rotation.set(...r.loop.rotation.map(rad),'ZYX');const local={...r.loop,position:[0,0,0],rotation:[0,0,0]},key=JSON.stringify([topologyOf(r),local]);
  if(key!==loopPreviewKey){const parts=loopTemplate(local,topologyOf(r));loopPreviewKey=key;loopLine.geometry.dispose();
  loopLine.geometry=new T.BufferGeometry().setFromPoints(parts.flatMap(g=>Array.from({length:25},(_,j)=>V(g.type==='elbow'?g.point(j/24):add(g.start,g.end.map((x,k)=>x-g.start[k]),j/24)))));
@@ -106,8 +106,8 @@ $('runners').replaceChildren(...state.runners.map((r,i)=>{const b=document.creat
 const r=state.runners[selected],f=fits[selected],em=endMode(r.socket,state.pose),edited=specFor(state.pose).ports.some(p=>p.endMode);$('end_toggle').textContent=em==='drag'?'Fix collector end':'Drag collector end';$('end_toggle').classList.toggle('active',em==='drag');$('end_status').textContent=em==='drag'?'Free to drag':em==='fixed'?'Fixed in space':'Attached to collector';$('merge_zone').value=state.mergeZone??0;$('socket').disabled=edited;$('collector_type').disabled=edited;$('edit_spline').textContent=hasLoop(r)?'Edit loop as spline':'Edit spline';$('edit_spline').disabled=r.locked||!!worker;$('edit_spline').classList.toggle('active',isSpline(r));$('best_fit').disabled=!isSpline(r)||r.locked||!!worker;$('socket').value=r.socket;$('lock').checked=r.locked;$('candidate').replaceChildren(...f.options.map((c,i)=>new Option((i+1)+' — '+(c.length+stubLength(selected,state)).toFixed(1)+' mm',i)));$('candidate').value=r.candidate;$('candidate').disabled=!f.options.length;
 $('runner_report').textContent=f.chain?(f.stale?'Previous fit · current guides not fitted · ':'')+(f.chain.reduce((s,p)=>s+p.length,stubLength(selected,state))).toFixed(1)+' mm · '+(f.chain.length+stubChain(selected,state).length)+' pieces · '+guideError(f.chain,r.guides).toFixed(1)+(hasLoop(r)?' mm RMS guide error (reference only) · ':' mm RMS guide error · ')+maxJointDeviation(f.chain).toFixed(1)+'° max joint · '+routeDepth(f.chain,state).toFixed(1)+' mm depth':'No valid fit for current socket pose';
 if(isSpline(r)){const c=f.options[r.candidate],len=polylineLength(splineSamples(selected,state))+stubLength(selected,state);$('runner_report').textContent=f.chain&&c?.splineError?'Fitted: '+(c.length+stubLength(selected,state)).toFixed(1)+' mm · '+c.splineError.rms.toFixed(1)+' mm RMS / '+c.splineError.max.toFixed(1)+' mm max spline deviation · '+maxJointDeviation(f.chain).toFixed(1)+'° joint':'Desired spline '+len.toFixed(1)+' mm · not fitted. Drag anywhere on the tube, then Best Fit.';}
-const body=f.chain??(topologyOf(r)==='pieces'?buildPieceChain(selected,state):[]),stub=stubChain(selected,state),parts=[...stub,...body];$('parts').replaceChildren(...parts.map((p,i)=>{const x=document.createElement('div'),j=i-stub.length;x.className='part'+(j===selectedPiece&&j>=0?' selected':'');x.textContent=(i+1)+'. '+p.type+' · '+p.length.toFixed(1)+' mm'+(p.type==='elbow'?' · '+p.sweep.toFixed(1)+'°':'')+(i?' · mitre '+joint(parts[i-1],p).mitreEach.toFixed(1)+'°/face':'')+(p.type==='straight'&&p.length<10?' · short cut':'');if(j>=0)x.onclick=()=>{selectedPiece=j;refreshPieceEditor();drawRoutes();refresh();};return x;}));refreshPieceEditor();
-$('topology').value=topologyOf(r);$('stub_length').value=stubLength(selected,state);$('guide_tol_label').hidden=topologyOf(r)!=='custom';$('guide_tol').value=r.guideTolerance??10;$('loop_controls').hidden=!hasLoop(r);if(r.loop)$('loop_span').value=r.loop.span;refreshBendClocking(r);for(const id of ['loop_move','loop_rotate','loop_auto','loop_span'])$(id).disabled=r.locked||!hasLoop(r);for(const id of ['loop_move','loop_rotate'])$(id).classList.toggle('active',mode===id);
+const body=f.chain??(topologyOf(r)==='pieces'?buildPieceChain(selected,state):[]),stub=stubChain(selected,state),parts=[...stub,...body];$('parts').replaceChildren(...parts.map((p,i)=>{const x=document.createElement('div'),j=i;x.className='part'+(j===selectedPiece?' selected':'');x.textContent=(i+1)+'. '+p.type+' · '+p.length.toFixed(1)+' mm'+(p.type==='elbow'?' · '+p.sweep.toFixed(1)+'°':'')+(i?' · mitre '+joint(parts[i-1],p).mitreEach.toFixed(1)+'°/face':'')+(p.type==='straight'&&p.length<10?' · short cut':'');x.onclick=()=>{selectedPiece=j;refreshPieceEditor();drawRoutes();refresh();};return x;}));refreshPieceEditor();
+$('topology').value=topologyOf(r);$('piece_keep_ends').checked=r.keepEndsConnected??true;$('piece_keep_ends').disabled=r.locked;$('guide_tol_label').hidden=topologyOf(r)!=='custom';$('guide_tol').value=r.guideTolerance??10;$('loop_controls').hidden=!hasLoop(r);if(r.loop)$('loop_span').value=r.loop.span;refreshBendClocking(r);for(const id of ['loop_move','loop_rotate','loop_auto','loop_span'])$(id).disabled=r.locked||!hasLoop(r);for(const id of ['loop_move','loop_rotate'])$(id).classList.toggle('active',mode===id);
 for(const [prefix,pose] of [['',state.pose],['head_',state.headPose]])for(const k of ['position','rotation'])pose[k].forEach((v,i)=>{const el=$(prefix+k+i);if(document.activeElement!==el)el.value=v.toFixed(1);});
 $('routing_mode').value=state.compact.enabled?'compact':'guide';for(const [id,key] of [['max_joint','maxDeviation'],['min_clearance','clearance'],['max_depth','maxDepth'],['max_width','maxWidth'],['max_height','maxHeight']])if(document.activeElement!==$(id))$(id).value=state.compact[key];$('undo').disabled=!journal.canUndo();$('redo').disabled=!journal.canRedo();for(const id of ['move','rotate','head_move','head_rotate'])$(id).classList.toggle('active',mode===id);}
 function snapshotAttempt(status='edit'){
@@ -172,10 +172,8 @@ $('cancel_compact').onclick=()=>{$('spline_status').textContent='Search cancelle
 $('compact_assembly').onclick=()=>{if(worker)return;if(state.runners.some(r=>isSpline(r)||topologyOf(r)==='pieces')){$('compact_status').textContent='Fit each spline or edited piece chain individually; compact assembly search is for guide/loop topologies.';return;}const before=JSON.stringify(state),settings=readSettings();$('compact_assembly').disabled=true;$('cancel_compact').disabled=false;$('compact_status').textContent='Searching runner candidates…';worker=new Worker(new URL('./compact_worker.js',import.meta.url),{type:'module'});worker.onerror=()=>stopSearch('Search worker failed; assembly unchanged.');worker.onmessage=({data})=>{if(data.type==='progress'){$('compact_status').textContent=data.done<5?'Runner candidates '+data.done+'/5':'Checking compatible socket assignments…';return;}if(data.type==='error'){stopSearch(data.message);return;}const result=data.result;if(JSON.stringify(state)!==before||dragging){stopSearch('Assembly edited during search; result discarded.');return;}if(!result.ok){stopSearch(result.reason+'; previous assembly retained.');return;}state.compact=settings;result.assignments.forEach((a,i)=>Object.assign(state.runners[i],a));guideDisplay();refit([0,1,2,3,4]);record();stopSearch('Compatible candidate found: '+result.depth.toFixed(1)+' mm runner depth; '+result.nodes+' search nodes.');};worker.postMessage({state,settings});};
 function editableChain(){const r=state.runners[selected];return (fits[selected].stale?null:fits[selected].chain)??(topologyOf(r)==='pieces'?buildPieceChain(selected,state):[]);}
 function selectedSpec(){
- const r=state.runners[selected],chain=editableChain();
- if(topologyOf(r)==='pieces'&&selectedPiece>=0&&selectedPiece<r.pieces.length)return r.pieces[selectedPiece];
- if(selectedPiece>=0&&selectedPiece<chain.length){try{return encodePieces(selected,state,chain)[selectedPiece];}catch{return null;}}
- return null;
+ if(selectedPiece<0)return null;
+ try{return adoptPieces()[selectedPiece]??null;}catch{return null;}
 }
 function pieceFields(){const bend=$('piece_type').value==='elbow';$('piece_bend_fields').hidden=!bend;$('piece_length_label').hidden=bend;}
 function refreshPieceEditor(){
@@ -186,18 +184,17 @@ function refreshPieceEditor(){
  if(spec){$('piece_type').value=spec.type;$('piece_length').value=spec.length??40;$('piece_sweep').value=spec.sweep??STOCK_SWEEP;$('piece_roll').value=spec.roll??0;$('piece_mitre').value=spec.mitre??0;$('piece_mitre_roll').value=spec.mitreRoll??0;}
  pieceFields();$('piece_apply').disabled=$('piece_delete').disabled=!spec||r.locked;$('piece_before').disabled=$('piece_after').disabled=r.locked;
  $('piece_mitre').disabled=$('piece_mitre_roll').disabled=r.locked||selectedPiece<=0;
- $('piece_keep_ends').checked=r.keepEndsConnected??true;$('piece_keep_ends').disabled=r.locked;
  $('piece_reconnect').disabled=r.locked||!editableChain().length;
 }
 function adoptPieces(){
- const r=state.runners[selected],chain=editableChain();
- if(topologyOf(r)==='pieces'&&selectedPiece<r.pieces.length)return structuredClone(r.pieces);
- return encodePieces(selected,state,chain);
+ const r=state.runners[selected],chain=editableChain(),lead=stubChain(selected,state).length;
+ if(topologyOf(r)==='pieces'&&selectedPiece<r.pieces.length+lead)return materialisePieces(selected,state);
+ return materialisePieces(selected,state,chain);
 }
 function enterPieceMode(){
  const r=state.runners[selected];if(r.locked){refresh();return;}
- try{r.pieces=editableChain().length?encodePieces(selected,state,editableChain()):[newPiece()];}catch(e){$('spline_status').textContent=e.message;refresh();return;}
- r.topology='pieces';r.candidate=0;r.splineFitted=false;selectedPiece=0;stopSearch('');transform.detach();mode='guide';guideDisplay();refit([selected],true);record();
+ try{const parts=adoptPieces();r.pieces=parts.length?parts:[newPiece()];}catch(e){$('spline_status').textContent=e.message;refresh();return;}
+ r.stub=0;r.topology='pieces';r.candidate=0;r.splineFitted=false;selectedPiece=0;stopSearch('');transform.detach();mode='guide';guideDisplay();refit([selected],true);record();
 }
 function formPiece(){
  const bounded=(id,lo,hi,fallback)=>{const n=$(id).valueAsNumber;return Number.isFinite(n)?Math.max(lo,Math.min(hi,n)):fallback;};
@@ -214,11 +211,12 @@ function editPiece(action){
   if(parts.length){parts[0].mitre=0;parts[0].mitreRoll=0;}
   const connected=action==='reconnect'||(r.keepEndsConnected??true);
   if(connected){
-   const solution=reconnectPieces(selected,state,parts,action==='delete'?-1:nextSelected,state.compact);
+   const trial={...state,runners:[...state.runners]};trial.runners[selected]={...r,stub:0};
+   const solution=reconnectPieces(selected,trial,parts,action==='delete'?-1:nextSelected,state.compact);
    if(!solution){$('piece_status').textContent='No connected solution found. Original geometry retained. Uncheck Keep both ends connected to allow an open edit.';return;}
    parts=solution.pieces;
   }
-  stopSearch('');transform.detach();mode='guide';selectedPiece=nextSelected;r.pieces=parts;r.topology='pieces';r.splineFitted=false;r.candidate=0;guideDisplay();refit([selected],true);record();
+  stopSearch('');transform.detach();mode='guide';selectedPiece=nextSelected;r.stub=0;r.pieces=parts;r.topology='pieces';r.splineFitted=false;r.candidate=0;guideDisplay();refit([selected],true);record();
   $('piece_status').textContent=connected?'Both ends connected. Other pieces adjusted; check assembly clearance.':fits[selected].chain?'Edited stock pieces retained; collector connection fitted.':'Open runner: edited pieces retained; dashed line shows unresolved collector connection.';
  }catch(e){$('piece_status').textContent=e.message;}
 }
@@ -228,14 +226,6 @@ for(const [id,action] of [['piece_apply','apply'],['piece_before','before'],['pi
 function selectLoop(m){if(!hasLoop(state.runners[selected])||state.runners[selected].locked)return;mode=m;guideDisplay();transform.setMode(m==='loop_rotate'?'rotate':'translate');transform.attach(loopGhost);refresh();$('hint').textContent='Drag or rotate the orange return bend; its shape is preserved.';}
 for(const id of ['loop_move','loop_rotate'])$(id).onclick=()=>selectLoop(id);
 $('topology').onchange=()=>{selectedPiece=-1;if($('topology').value==='pieces'){enterPieceMode();return;}if($('topology').value==='spline'){startSpline();return;}stopSearch('');const r=state.runners[selected];delete r.splineFitted;delete r.splineSegments;r.topology=$('topology').value;r.candidate=0;if(hasLoop(r))r.loop=loopSeed(selected,state,r.topology,0,r.topology==='loop'?35:0,0,1,true);transform.detach();mode='guide';guideDisplay();refit([selected],true);record();if(hasLoop(r)&&!r.locked&&!fits[selected].chain)$('loop_auto').click();};
-function changeHeadStub(i,length){
- const previous=stubLength(i,state);if(Math.abs(length-previous)<1e-8)return;
- if(topologyOf(state.runners[i])==='pieces'){state.runners[i].stub=length;refit([i],true);return;}
- const a=source(i,state);ensureEndSpline(i);const controls=splineControls(i,state),r=state.runners[i];
- r.stub=length;r.splineSegments=shiftSplineStart(controls,a.direction.map(v=>v*(length-previous)));
- updateEndSpline(i);
-}
-$('stub_length').onchange=()=>{stopSearch('');transform.detach();mode='guide';changeHeadStub(selected,Math.max(0,Math.min(100,Number($('stub_length').value)||0)));guideDisplay();drawRoutes();record();$('spline_status').textContent='Head stub moved with attached tube; check the updated collector fit.';};
 $('guide_tol').onchange=()=>{state.runners[selected].guideTolerance=Math.max(1,Math.min(50,Number($('guide_tol').value)||10));refit([selected],true);record();};
 // Slider movement is a visual-only preview until its change event. One
 // completed adjustment triggers connector search and one undo snapshot.
@@ -317,7 +307,7 @@ $('transition_len').onchange=()=>{const n=$('transition_len').valueAsNumber;if(N
 for(const prefix of ['mouth_position','t3_offset','t3_rotation'])for(let i=0;i<3;i++){const label=document.createElement('label'),input=document.createElement('input');label.textContent='XYZ'[i];input.type='number';input.step=5;input.id=prefix+i;label.append(input);$(prefix).append(label);input.onchange=()=>{const n=input.valueAsNumber;if(!Number.isFinite(n)||prefix==='mouth_position'&&endMode(mouthSelected,state.pose)==='fixed')return;editCollector(s=>{const arr=prefix==='mouth_position'?s.ports[mouthSelected].position:s.t3[prefix==='t3_offset'?'offset':'rotation'];arr[i]=Math.max(-500,Math.min(500,n));},prefix==='mouth_position'?[state.runners.findIndex(r=>r.socket===mouthSelected)]:[]);};}
 for(const id of ['t3_move','t3_rotate'])$(id).onclick=()=>{mode=id;transform.setMode(id.endsWith('rotate')?'rotate':'translate');transform.attach(outlet);guideDisplay();refresh();$('hint').textContent='Position the T3 independently of the inlet mouths.';};
 $('v12_trial').onclick=()=>{stopSearch('');restore(v12Trial());record();$('collector_comparison').textContent='Loaded tested V12 trial; Undo restores previous layout.';};
-$('zero_stubs').onclick=()=>{stopSearch('');transform.detach();mode='guide';state.runners.forEach((r,i)=>changeHeadStub(i,0));guideDisplay();drawRoutes();record();$('spline_status').textContent='Head stubs removed; attached tubes moved towards flange. Check the updated collector fits.';};
+
 $('compare_collectors').onclick=()=>{if(worker)return;if(specFor(state.pose).ports.some(p=>p.endMode)){$('collector_comparison').textContent='Free/fixed ends retained; preset comparison unavailable until reset or undo.';return;}if(state.runners.some(r=>isSpline(r)||topologyOf(r)==='pieces')){$('collector_comparison').textContent='Collector comparison is unavailable while spline or explicit-piece runners are present.';return;}const before=JSON.stringify(state),settings=readSettings(),box=$('collector_comparison');$('compare_collectors').disabled=true;$('compact_assembly').disabled=true;$('cancel_compact').disabled=false;box.textContent='Comparing collector presets…';worker=new Worker(new URL('./compact_worker.js',import.meta.url),{type:'module'});worker.onerror=()=>{stopSearch('Comparison failed');box.textContent='Comparison failed; assembly unchanged.';};worker.onmessage=({data})=>{if(data.type==='compare_progress'){box.textContent=data.preset.toUpperCase()+' — '+(data.done<5?'runner candidates '+data.done+'/5':'checking combinations');return;}if(data.type==='error'){stopSearch(data.message);box.textContent=data.message;return;}if(data.type!=='compare_result')return;stopSearch('Comparison complete.');box.replaceChildren();for(const r of data.results){const row=document.createElement('div');row.className='row';row.textContent=r.type.toUpperCase()+': '+(r.ok?r.depth.toFixed(1)+' mm complete envelope':'No compatible fit')+' · fixture '+r.fixtureDepth.toFixed(1)+' mm';if(r.ok){const b=document.createElement('button');b.textContent='Use';b.onclick=()=>{if(JSON.stringify(state)!==before){box.textContent='Assembly changed; run comparison again.';return;}state.pose=withCollectorPreset(state.pose,r.type);state.compact=settings;r.assignments.forEach((a,i)=>Object.assign(state.runners[i],a));transform.detach();mode='guide';collectorPose();guideDisplay();refit([0,1,2,3,4]);record();box.textContent=r.type.toUpperCase()+' applied.';};row.append(b);}box.append(row);}};worker.postMessage({action:'compare',state,settings});};
 function selectMode(m){mode=m;transform.setMode(m.endsWith('rotate')?'rotate':'translate');transform.attach(m.startsWith('head_')?head:collector);guideDisplay();refresh();$('hint').textContent='Drag the fixture gizmo; all five runners refit to their new endpoints.';}
 for(const id of ['move','rotate','head_move','head_rotate'])$(id).onclick=()=>selectMode(id);
@@ -367,7 +357,7 @@ canvas.addEventListener('pointerdown',e=>{
  let i=selected,pieceHit=-1,handle=e.shiftKey&&isSpline(state.runners[i])?splineRay.intersectObjects(handles.filter(h=>h.visible))[0]:null;
  if(e.shiftKey&&!handle)return; // legacy Shift + guide selection keeps XYZ gizmo
  if(!handle){
-  const hit=splineRay.intersectObjects([...routeGroups.filter(g=>g.visible),...splineGroups.filter(g=>g.visible),head,collector],true)[0];i=runnerFromHit(hit);if(i<0)return;pieceHit=hit.object.userData.pieceIndex??-1;
+  const hit=splineRay.intersectObjects([...routeGroups.filter(g=>g.visible),...splineGroups.filter(g=>g.visible),head,collector],true)[0];i=runnerFromHit(hit);if(i<0||hit.object.userData.headStraight)return;pieceHit=hit.object.userData.pieceIndex??-1;
   const r=state.runners[i];if(r.locked||!isSpline(r)&&topologyOf(r)!=='direct')return;
   const controls=isSpline(r)&&!(r.splineFitted&&fits[i].chain)?splineControls(i,state):seedSplineSegments(i,state,fits[i].chain);
   const grab=grabSpline(controls,nearestSplinePoint(controls,hit.point.toArray()));

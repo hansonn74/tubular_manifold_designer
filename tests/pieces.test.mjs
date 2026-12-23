@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {makeState,source,socket,dist,CLR,STOCK_SWEEP,history} from '../src/geometry/manifold.mjs';
+import {makeState,source,socket,dist,CLR,STOCK_SWEEP,history,stubChain,stubLength} from '../src/geometry/manifold.mjs';
 import {compactRoutes,compactDefaults,v12Trial,reconnectPieces} from '../src/geometry/compact.mjs';
-import {buildPieceChain,encodePieces,newPiece} from '../src/geometry/pieces.mjs';
+import {buildPieceChain,encodePieces,materialisePieces,newPiece} from '../src/geometry/pieces.mjs';
 import {collectorPreset} from '../src/geometry/collector.mjs';
 import {exportAssembly,parseAssembly} from '../src/geometry/assembly_io.mjs';
 const near=(a,b)=>assert.ok(dist(a,b)<1e-5);
@@ -38,9 +38,13 @@ test('connected editing keeps selected length exact and closes at both fixtures'
  near(sol.chain[0].start,a.position);near(sol.chain.at(-1).end,s.pose.position);near(sol.chain.at(-1).endTangent,socket(r.socket,s.pose).direction);
  assert.deepEqual(s,before);assert.equal(reconnectPieces(0,s,[r.pieces[0]],0,compactDefaults),null);
 });
-test('green runner regression: close supplied open chain without changing selected bend or adding pieces',()=>{
+function legacyGreen(){
  const s=makeState();s.pose.position=[50.367139801453135, 112.9424019523824, -21.236648039288];s.pose.rotation=[0,0,25];s.pose.collector=collectorPreset('v15');
  s.compact={...compactDefaults,enabled:true};const r=s.runners[2];r.socket=1;r.topology='pieces';r.pieces=[{"type":"straight","mitre":0,"mitreRoll":0,"length":28.1},{"type":"elbow","mitre":5,"mitreRoll":-180,"sweep":47.480769065945225,"roll":-134},{"type":"straight","mitre":4.999999999999987,"mitreRoll":-5.245836029234752e-14,"length":83.98503168675646},{"type":"elbow","mitre":5.000000000000004,"mitreRoll":18.579481959537624,"sweep":76.02941961265796,"roll":86},{"type":"elbow","mitre":0,"mitreRoll":0,"sweep":76.02941961265796,"roll":17},{"type":"elbow","mitre":4.999999999999098,"mitreRoll":15.099131121736479,"sweep":49,"roll":9},{"type":"straight","mitre":4.999999999999997,"mitreRoll":1.7105987051852486e-14,"length":67.57001962283472}];
+ return s;
+}
+test('green runner regression: close supplied open chain without changing selected bend or adding pieces',()=>{
+ const s=legacyGreen(),r=s.runners[2];
  const target=socket(r.socket,s.pose),original=buildPieceChain(2,s);
  assert.ok(Math.abs(dist(original.at(-1).end,target.position)-23.141)<.01);
  for(const lockedIndex of [5,-1,0,6]){
@@ -55,4 +59,32 @@ test('keep ends preference survives assembly interchange, older files remain com
  s.runners[0].keepEndsConnected=false;s.runners[1].keepEndsConnected=true;
  const result=parseAssembly(exportAssembly(s,f)).state;assert.deepEqual(result,s);
  s.runners[0].keepEndsConnected='false';assert.throws(()=>exportAssembly(s,f),/keepEndsConnected/);
+});
+
+test('legacy explicit head lead becomes editable piece 1 without moving any weld',()=>{
+ const s=legacyGreen(),r=s.runners[2],before=[...stubChain(2,s),...buildPieceChain(2,s)];
+ const f=Array.from({length:5},()=>({options:[],chain:null,stale:false}));
+ const old=JSON.parse(exportAssembly(s,f));old.solverRevision='phase_03_increment_13';
+ const migrated=parseAssembly(JSON.stringify(old)).state,runner=migrated.runners[2];
+ assert.equal(stubLength(2,migrated),0);assert.equal(runner.pieces.length,r.pieces.length+1);
+ assert.deepEqual(runner.pieces[0],{...newPiece(),length:22.5});
+ const after=buildPieceChain(2,migrated);
+ for(let i=0;i<before.length;i++){near(before[i].start,after[i].start);near(before[i].end,after[i].end);near(before[i].startTangent,after[i].startTangent);near(before[i].endTangent,after[i].endTangent);}
+ const repaired=reconnectPieces(2,migrated,runner.pieces,6);assert.ok(repaired);runner.pieces=repaired.pieces;
+ for(const length of [5,12,35]){
+  const parts=structuredClone(runner.pieces);parts[0].length=length;
+  const sol=reconnectPieces(2,migrated,parts,0);assert.ok(sol);assert.deepEqual(sol.pieces[0],parts[0]);
+  near(sol.chain[0].start,source(2,migrated).position);near(sol.chain.at(-1).end,socket(runner.socket,migrated.pose).position);
+  near(sol.chain.at(-1).endTangent,socket(runner.socket,migrated.pose).direction);
+ }
+ const removed=reconnectPieces(2,migrated,runner.pieces.slice(1));assert.ok(removed);assert.equal(removed.pieces.length,runner.pieces.length-1);
+ near(removed.chain.at(-1).end,socket(runner.socket,migrated.pose).position);
+ assert.deepEqual(parseAssembly(exportAssembly(migrated,f)).state,migrated);
+});
+test('adopting an automatic route includes its first straight, with no duplicate flange lead',()=>{
+ const s=makeState([0,270,70],[3,2,4,1,0],'v10');const chain=compactRoutes(0,s,compactDefaults)[0].chain;
+ const original=[...stubChain(0,s),...chain],parts=materialisePieces(0,s,chain);assert.equal(parts.length,original.length);
+ const r=s.runners[0];r.stub=0;r.topology='pieces';r.pieces=parts;const rebuilt=buildPieceChain(0,s);
+ for(let i=0;i<original.length;i++){near(rebuilt[i].start,original[i].start);near(rebuilt[i].end,original[i].end);}
+ assert.equal(stubChain(0,s).length,0);assert.ok(compactRoutes(0,s,compactDefaults).length);
 });

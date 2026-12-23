@@ -1,9 +1,9 @@
 // Editable fabrication chain expressed in each weld's local frame. A joint
 // is translated by its upstream part; direction is transported, not detached.
 import {straight,elbow} from './fabrication.mjs';
-import {CLR,STOCK_SWEEP,source,rotate,add,sub,dist} from './manifold.mjs';
+import {CLR,STOCK_SWEEP,source,stubLength,rotate,add,sub,dist} from './manifold.mjs';
 const dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0),mul=(a,k)=>a.map(v=>v*k),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],unit=a=>mul(a,1/Math.hypot(...a)),rad=x=>x*Math.PI/180,deg=x=>x*180/Math.PI;
-export const MAX_PIECES=64;
+export const MAX_PIECES=65;
 export const newPiece=(type='straight')=>type==='straight'?{type,length:40,mitre:0,mitreRoll:0}:{type:'elbow',sweep:STOCK_SWEEP,roll:0,mitre:0,mitreRoll:0};
 function initial(i,state){const a=source(i,state);return {p:a.position,t:a.direction,n:rotate([1,0,0],state.headPose.rotation)};}
 function clock(t,n,a){return add(mul(n,Math.cos(rad(a))),cross(t,n),Math.sin(rad(a)));}
@@ -39,4 +39,15 @@ export function encodePieces(i,state,chain){
   const v=advance(f,spec);if(dist(v.part.end,p.end)>.02)throw Error('Piece reconstruction error');f=v.frame;out.push(spec);
  }
  return out;
+}
+
+// Automatic routes and older files may contain an implicit inlet lead.
+// When adopting the fabrication chain, represent it as a normal first
+// straight and use a zero-offset flange source for all explicit pieces.
+export function materialisePieces(i,state,body=null){
+ const r=state.runners[i],length=stubLength(i,state);
+ const parts=body===null?structuredClone(r.pieces??[]):encodePieces(i,state,body);
+ if(length>1e-7)parts.unshift({...newPiece(),length});
+ if(parts.length>MAX_PIECES)throw Error('Too many pieces to edit');
+ return parts;
 }
