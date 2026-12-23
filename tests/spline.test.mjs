@@ -56,3 +56,48 @@ test('grabbed spline shape survives save/load and fixture changes maintain endpo
  loaded.pose.position[1]+=10;const shifted=splineControls(0,loaded);near(shifted.at(-1)[3],socket(r.socket,loaded.pose).position);near(shifted[0][0],source(0,loaded).position);
  loaded.runners[0].splineSegments[1][0][0]+=1;assert.throws(()=>exportAssembly(loaded,empty),/disconnected/);
 });
+
+test('Best Fit preserves a deliberate 270-degree sweep rather than flattening to a shortcut',async()=>{
+ const {straight,elbow}=await import('../src/geometry/fabrication.mjs');
+ const {seedSplineSegments,orderedSplineError,splineFitPolicy,splineGuideSummary}=await import('../src/geometry/spline.mjs');
+ const {collectorPreset}=await import('../src/geometry/collector.mjs');
+ const {add,sampleChain}=await import('../src/geometry/manifold.mjs');
+ const s={...makeState(),compact:{...compactDefaults}},r=s.runners[0],a=source(0,s),parts=[straight(a.position,add(a.position,a.direction,110))];
+ let p=parts[0].end,t=a.direction,n=[1,0,0];
+ for(let j=0;j<3;j++){const g=elbow(p,t,n,57,90);parts.push(g);p=g.end;n=t.map(x=>-x);t=g.endTangent;}
+ parts.push(straight(p,add(p,t,5)));
+ s.pose.collector=collectorPreset('v14');const port=s.pose.collector.ports[r.socket];port.position=[0,0,0];port.tilt=90;port.azimuth=180;s.pose.position=parts.at(-1).end;
+ r.splineSegments=seedSplineSegments(0,s,parts);r.guides=splineGuideSummary(r.splineSegments);r.topology='spline';
+ const opts=bestSplineRoutes(0,s);assert.ok(opts.length,'exact three-quarter sweep must fit');
+ assert.ok(opts[0].chain.filter(g=>g.type==='elbow').reduce((sum,g)=>sum+g.sweep,0)>260);
+ assert.ok(opts[0].splineError.rms<1);assert.ok(opts[0].orderedError.max<1);
+ const len=polylineLength(splineSamples(0,s));assert.ok(opts.every(c=>c.length>=len*.8&&c.orderedError.max<=40));
+ assert.equal(splineFitPolicy(0,s).accept([straight(a.position,parts.at(-1).end)]),false);
+ // Same spatial curve in reverse order is not an acceptable fit.
+ const pts=sampleChain(parts,5);assert.ok(orderedSplineError(pts,[...pts].reverse()).max>40);
+});
+test('Best Fit approximates an oversized freehand 270-degree sweep with stock bends',async()=>{
+ const {straight,elbow}=await import('../src/geometry/fabrication.mjs');
+ const {seedSplineSegments,orderedSplineError,splineFitPolicy,splineGuideSummary}=await import('../src/geometry/spline.mjs');
+ const {collectorPreset}=await import('../src/geometry/collector.mjs');
+ const {add,sampleChain}=await import('../src/geometry/manifold.mjs');
+ const s={...makeState(),compact:{...compactDefaults}},r=s.runners[0],a=source(0,s),parts=[straight(a.position,add(a.position,a.direction,110))];
+ let p=parts[0].end,t=a.direction,n=[1,0,0];
+ for(let j=0;j<3;j++){const g=elbow(p,t,n,75,90);parts.push(g);p=g.end;n=t.map(x=>-x);t=g.endTangent;}
+ parts.push(straight(p,add(p,t,5)));
+ s.pose.collector=collectorPreset('v14');const port=s.pose.collector.ports[r.socket];port.position=[0,0,0];port.tilt=90;port.azimuth=180;s.pose.position=parts.at(-1).end;
+ r.splineSegments=seedSplineSegments(0,s,parts);r.guides=splineGuideSummary(r.splineSegments);r.topology='spline';
+ const opts=bestSplineRoutes(0,s);assert.ok(opts.length,'oversized three-quarter sweep must fit');
+ assert.ok(opts[0].chain.filter(g=>g.type==='elbow').reduce((sum,g)=>sum+g.sweep,0)>230);
+ assert.ok(opts[0].splineError.rms<15);assert.ok(opts[0].chain.every(g=>g.type==='straight'||g.radius===57));
+
+});
+test('converting an unfitted 270-degree loop to spline keeps the entire loop ghost',async()=>{
+ const {seedSplineSegments}=await import('../src/geometry/spline.mjs');
+ const {loopSeed,loopTemplate}=await import('../src/geometry/topology.mjs');
+ const s=makeState(),r=s.runners[0];r.topology='loop';r.loop=loopSeed(0,s,'loop',45,35,15,1,true);
+ const body=loopTemplate(r.loop,'loop'),c=seedSplineSegments(0,s,null);
+ assert.equal(c.length,body.length+2);
+ near(c[0][0],source(0,s).position);near(c.at(-1)[3],socket(r.socket,s.pose).position);
+ for(let j=0;j<body.length;j++){near(c[j+1][0],body[j].start);near(c[j+1][3],body[j].end);}
+});

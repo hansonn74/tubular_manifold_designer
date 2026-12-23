@@ -1,5 +1,6 @@
 // Freehand desired centreline, independent of fabrication geometry.
 import {source,socket,add,sub,dist,sampleChain,stubChain,CLR} from './manifold.mjs';
+import {hasLoop,loopTemplate,topologyOf} from './topology.mjs';
 const mul=(v,s)=>v.map(x=>x*s),norm=v=>Math.hypot(...v),unit=v=>{const n=norm(v);return n>1e-9?mul(v,1/n):[0,0,0];};
 export const MAX_SPLINE_SEGMENTS=32;
 export function splineControls(i,state){
@@ -17,9 +18,21 @@ export function splineControls(i,state){
 }
 // A cubic Bézier approximation of each existing stock segment; straight
 // sections are exact and quarter-circle arcs have sub-0.02 mm radial error.
+function partControls(p){const h=p.type==='elbow'?4*p.radius/3*Math.tan(p.sweep*Math.PI/720):p.length/3;return [[...p.start],add(p.start,p.startTangent,h),add(p.end,p.endTangent,-h),[...p.end]];}
 export function seedSplineSegments(i,state,chain){
+ const r=state.runners[i];
+ // Converting an unfitted rigid loop must preserve the loop ghost, not seed
+ // a direct curve. Cubic end connections are desired geometry only.
+ if(!chain?.length&&hasLoop(r)&&r.loop){
+  const body=loopTemplate(r.loop,topologyOf(r)),a=source(i,state),b=socket(r.socket,state.pose),first=body[0],last=body.at(-1);
+  const connect=(p,u,q,v)=>{const h=Math.min(CLR,dist(p,q)/3);return [[...p],add(p,u,h),add(q,v,-h),[...q]];};
+  const out=body.map(partControls);
+  if(dist(a.position,first.start)>1e-6)out.unshift(connect(a.position,a.direction,first.start,first.startTangent));
+  if(dist(last.end,b.position)>1e-6)out.push(connect(last.end,last.endTangent,b.position,b.direction));
+  return out;
+ }
  if(!chain?.length||chain.length>MAX_SPLINE_SEGMENTS){const copy=structuredClone(state);delete copy.runners[i].splineSegments;copy.runners[i].guides=seedSpline(i,state,chain);return splineControls(i,copy);}
- return chain.map(p=>{const h=p.type==='elbow'?4*p.radius/3*Math.tan(p.sweep*Math.PI/720):p.length/3;return [[...p.start],add(p.start,p.startTangent,h),add(p.end,p.endTangent,-h),[...p.end]];});
+ return chain.map(partControls);
 }
 const lerp=(a,b,t)=>add(a,sub(b,a),t);
 export function splitSplineSegment(c,t){
@@ -81,9 +94,62 @@ function along(points,f){const target=polylineLength(points)*f;let s=0;for(let j
 export function seedSpline(i,state,chain){const a=source(i,state),b=socket(state.runners[i].socket,state.pose);if(chain?.length){const pts=sampleChain(chain,4);return [.25,.5,.75].map(f=>along(pts,f));}const span=dist(a.position,b.position),lead=Math.min(57,span/3),p=add(a.position,a.direction,lead),q=add(b.position,b.direction,-lead);return [p,mul(add(p,q),.5),q];}
 function distanceToPolyline(p,line){let best=Infinity;for(let j=1;j<line.length;j++){const a=line[j-1],v=sub(line[j],a),w=sub(p,a),d=v.reduce((s,x)=>s+x*x,0),t=d>1e-12?Math.max(0,Math.min(1,w.reduce((s,x,k)=>s+x*v[k],0)/d)):0;best=Math.min(best,dist(p,add(a,v,t)));}return best;}
 export function splineError(desired,actual){const a=desired.map(p=>distanceToPolyline(p,actual)),b=actual.map(p=>distanceToPolyline(p,desired));return {rms:Math.sqrt((a.reduce((s,x)=>s+x*x,0)/a.length+b.reduce((s,x)=>s+x*x,0)/b.length)/2),max:Math.max(...a,...b)};}
+const dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0);
+function resample(points,count){
+ const lengths=points.slice(1).map((p,j)=>dist(p,points[j])),total=lengths.reduce((s,x)=>s+x,0);
+ let k=0,base=0;return Array.from({length:count+1},(_,j)=>{
+  const target=total*j/count;
+  while(k<lengths.length-1&&base+lengths[k]<target){base+=lengths[k];k++;}
+  return lengths[k]>1e-9?add(points[k],sub(points[k+1],points[k]),Math.max(0,Math.min(1,(target-base)/lengths[k]))):[...points[k]];
+ });
+}
+// Arc-length ordered comparison: two paths can occupy the same space but travel
+// in a different order. Never accept a shortcut simply because its endpoints match.
+export function orderedSplineError(desired,actual){
+ const n=Math.min(128,Math.max(32,Math.ceil(polylineLength(desired)/10))),a=resample(desired,n),b=resample(actual,n);
+ const d=a.map((p,j)=>dist(p,b[j]));
+ return {rms:Math.sqrt(d.reduce((s,x)=>s+x*x,0)/d.length),max:Math.max(...d)};
+}
+// Intersect successive local tangent lines (closest midpoint for skew lines).
+// Circumscribed corners retain long arc sweeps, unlike points placed ON the arc.
+function tangentCorner(p,u,q,v,edge){
+ const d=sub(q,p),c=dot(u,v),den=1-c*c;
+ if(den<1e-6)return c>0?add(p,d,.5):null;
+ const a=(dot(d,u)-c*dot(d,v))/den,b=(c*dot(d,u)-dot(d,v))/den;
+ if(a<-.5||b>.5||a>norm(d)*3||-b>norm(d)*3)return null;
+ const x=add(p,u,a),y=add(q,v,b);
+ return edge===0?x:edge===1?y:add(x,sub(y,x),.5);
+}
+export function splinePolygons(i,state,dense=splineSamples(i,state,192)){
+ const length=polylineLength(dense),a=source(i,state),b=socket(state.runners[i].socket,state.pose),out=[];
+ const base=Math.max(3,Math.min(24,Math.round(length/55)));
+ const counts=[...new Set([3,4,5,6,8,10,12,base-2,base-1,base,base+1,base+2,base+4].filter(n=>n>=3&&n<=28))];
+ for(const n of counts){
+  const pts=resample(dense,n),t=pts.map((p,j)=>j===0?a.direction:j===n?b.direction:unit(sub(along(dense,Math.min(1,j/n+.002)),along(dense,Math.max(0,j/n-.002)))));
+  const corners=pts.slice(0,-1).map((p,j)=>tangentCorner(p,t[j],pts[j+1],t[j+1],j===0?0:j===n-1?1:-1));
+  if(corners.every(Boolean))out.push([a.position,...corners,b.position]);
+  // Ordered interior samples with varied spacing and exact fixed endpoint leads.
+  // This covers longer straights and compound sweeps where tangent intersection fails.
+  for(const scale of [.5,1,1.5]){
+   const lead=Math.min(115,length/n*scale);
+   out.push([a.position,add(a.position,a.direction,lead),...pts.slice(1,-1),add(b.position,b.direction,-lead),b.position]);
+  }
+ }
+ return out;
+}
 export function splineFitPolicy(i,state){
- const dense=splineSamples(i,state,64),length=polylineLength(dense),desired=Array.from({length:33},(_,j)=>along(dense,j/32));
+ const dense=splineSamples(i,state,192),length=polylineLength(dense),desired=resample(dense,Math.min(128,Math.max(32,Math.ceil(length/10))));
+ // A 57 mm bend cannot follow arbitrary freehand curvature. A rejected fit
+ // leaves the desired spline visible, rather than replacing it with a shortcut.
  const extra=[[along(dense,.5)],[along(dense,.33),along(dense,.67)],[along(dense,.25),along(dense,.5),along(dense,.75)]];
- return {extra,accept:chain=>chain.reduce((s,p)=>s+p.length,0)<=Math.max(length*1.45,length+CLR),
- score:chain=>{const samples=sampleChain(chain,8),error=splineError(desired,samples);return {score:error.rms+error.max*.2+chain.length*.1,splineError:error};}};
+ return {extra,polygons:splinePolygons(i,state,dense),accept:chain=>{
+  const l=chain.reduce((s,p)=>s+p.length,0);
+  return l>=length*.8&&l<=Math.min(Math.max(length*1.45,length+CLR),length*1.25+10);
+ },score:chain=>{
+  const samples=sampleChain(chain,5),ordered=orderedSplineError(desired,samples);
+  if(ordered.max>40||ordered.rms>20)return null;
+  const error=splineError(desired,samples),l=chain.reduce((s,p)=>s+p.length,0);
+  if(error.max>30)return null;
+  return {score:ordered.rms+error.rms+error.max*.2+Math.abs(l-length)*.03,splineError:error,orderedError:ordered};
+ }};
 }

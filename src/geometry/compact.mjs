@@ -42,19 +42,28 @@ export function compactRoutes(i,state,settings=state.compact??compactDefaults,li
  const a=source(i,state),b=socket(state.runners[i].socket,state.pose),guides=state.runners[i].guides,span=dist(a.position,b.position),out=[],seen=new Set();
  const leads=[6,12,20,30,45,57,72,90,115,145,180,span*.5,span*.8,span*1.2].filter(x=>x>0);
 
- function attempt(points,f){try{const chain=fitCompactRoute(points,{maxDeviation:settings.maxDeviation,faceAngle:f});
+ function addCandidate(chain,points,f){try{
  // Do not mitre at either fixed interface: require the end tangent to remain coaxial.
  if(angle(chain[0].startTangent,a.direction)>1e-6||angle(chain.at(-1).endTangent,b.direction)>1e-6)return;
+ if(policy&&!policy.accept(chain))return;
  if(!envelope(chain,state,settings)||topology==='custom'&&!honoursGuides(chain,guides,state.runners[i].guideTolerance??10))return;
+ const shape=policy?policy.score(chain):{};if(!shape)return;
+ if(policy&&!selfClear([...stubChain(i,state),...chain]))return;
  const depth=routeDepth(chain,state),length=chain.reduce((s,p)=>s+p.length,0),error=guideError(chain,guides);
- if(policy&&(!policy.accept(chain)||!selfClear([...stubChain(i,state),...chain])))return;
  const key=chain.map(p=>[p.type,...p.end.map(v=>Math.round(v*2)),Math.round(p.sweep??0)]).join('|');
  if(seen.has(key))return;seen.add(key);
  const score=depth*3+length*.12+chain.length*2+(state.runners[i].locked?error*15:error*.6);
- out.push({chain,score,length,depth,error,points,f,...(policy?policy.score(chain):{})});}catch{}}
+ out.push({chain,score,length,depth,error,points,f,...shape});}catch{}}
+ function attempt(points,f){try{addCandidate(fitCompactRoute(points,{maxDeviation:settings.maxDeviation,faceAngle:f}),points,f);}catch{}}
  const polys=(l,r,g)=>[a.position,add(a.position,a.direction,l),...g,add(b.position,b.direction,-r),b.position];
  const mids=topology==='custom'?[guides]:[[],...guides.map(g=>[g]),...guides.slice(0,-1).map((g,j)=>[g,guides[j+1]]),guides];
- if(policy)mids.push(...policy.extra);
+ if(policy){
+  mids.push(...policy.extra);
+  for(const f of [...new Set([settings.maxDeviation/2,0])])for(const points of policy.polygons)attempt(points,f);
+  // Recover an existing exact 57 mm path from its cubic segments, including
+  // consecutive bends with no intervening straight and any number of welds.
+  const exact=policy.exact;if(exact)addCandidate(exact,null,0);
+ }
  if(!policy&&topology!=='custom'&&!state.runners[i].locked){const midpoint=mul(add(a.position,b.position),.5);const side=rotate([0,0,1],state.headPose.rotation);for(const d of [-180,-120,-65,65,120,180])mids.push([add(midpoint,side,d)]);const across=rotate([1,0,0],state.headPose.rotation);for(const d of [-100,100])mids.push([add(midpoint,across,d)]);for(const d of [-100,100])mids.push([add(add(a.position,sub(b.position,a.position),.25),side,d),add(add(a.position,sub(b.position,a.position),.75),side,d)]);}
  for(const f of [...new Set([settings.maxDeviation/2,0])])for(const l of leads)for(const r of leads){for(const g of mids){attempt(polys(l,r,g),f);}}
  // Locate direct elbow-to-elbow opportunities by solving the middle gap.
@@ -62,17 +71,41 @@ export function compactRoutes(i,state,settings=state.compact??compactDefaults,li
  function middleGap(l,r,f){const p=polys(l,r,[]);try{const u=unit(sub(p[1],p[0])),v=unit(sub(p[2],p[1])),w=unit(sub(p[3],p[2]));const trim=(x)=>CLR*Math.sin((x-2*Math.min(rad(f),x/4))/2)/Math.cos(x/2);return dist(p[1],p[2])-trim(angle(u,v))-trim(angle(v,w));}catch{return NaN;}}
  for(const f of [...new Set([settings.maxDeviation/2,0])])for(const l of leads){let lo=6,prev=middleGap(l,lo,f);for(const hi of [...leads].sort((x,y)=>x-y)){let next=middleGap(l,hi,f);if(Number.isFinite(prev)&&Number.isFinite(next)&&prev*next<0){let x=lo,y=hi;for(let j=0;j<42;j++){const m=(x+y)/2;if(middleGap(l,m,f)*prev>0)x=m;else y=m;}attempt(polys(l,(x+y)/2,[]),f);}lo=hi;prev=next;}}
  // Analytic fixed-radius two-arc solution family; broadens tight direct routing.
- if(topology==='direct')for(const c of bridgeRoutes(a,b,settings,fitCompactRoute,16)){if(!c.chain.length||!envelope(c.chain,state,settings)||!selfClear([...stubChain(i,state),...c.chain]))continue;if(policy&&!policy.accept(c.chain))continue;const depth=routeDepth(c.chain,state),error=guideError(c.chain,guides);out.push({...c,depth,error,score:depth*3+c.length*.12+c.chain.length*2+error*(state.runners[i].locked?15:.6),...(policy?policy.score(c.chain):{})});}
+ if(topology==='direct')for(const c of bridgeRoutes(a,b,settings,fitCompactRoute,16)){
+  if(policy){addCandidate(c.chain,c.points,c.f);continue;}
+  if(!c.chain.length||!envelope(c.chain,state,settings)||!selfClear([...stubChain(i,state),...c.chain]))continue;const depth=routeDepth(c.chain,state),error=guideError(c.chain,guides);out.push({...c,depth,error,score:depth*3+c.length*.12+c.chain.length*2+error*(state.runners[i].locked?15:.6)});
+ }
  // Keep diverse routes, not only the same narrow family. Include candidates from legacy fit if within bounds.
- for(const c of fitRunner(i,state)){if(policy&&!selfClear([...stubChain(i,state),...c.chain]))continue;if(!envelope(c.chain,state,settings)||topology==='custom'&&!honoursGuides(c.chain,guides,state.runners[i].guideTolerance??10))continue;if(policy&&!policy.accept(c.chain))continue;const depth=routeDepth(c.chain,state),error=guideError(c.chain,guides);out.push({...c,depth,error,score:depth*3+c.length*.12+c.chain.length*2+error*(state.runners[i].locked?15:.6),...(policy?policy.score(c.chain):{})});}
+ for(const c of fitRunner(i,state)){
+  if(policy){addCandidate(c.chain,c.points,c.f);continue;}
+  if(!envelope(c.chain,state,settings)||topology==='custom'&&!honoursGuides(c.chain,guides,state.runners[i].guideTolerance??10))continue;const depth=routeDepth(c.chain,state),error=guideError(c.chain,guides);out.push({...c,depth,error,score:depth*3+c.length*.12+c.chain.length*2+error*(state.runners[i].locked?15:.6)});
+ }
  out.sort((a,b)=>a.score-b.score);
  const chosen=[];for(const c of out){if(chosen.length>=limit)break;const mid=sampleChain(c.chain,10),distinct=chosen.every(q=>{const v=sampleChain(q.chain,10);return Math.max(...mid.map(p=>Math.min(...v.map(x=>dist(p,x)))))>8||Math.max(...v.map(p=>Math.min(...mid.map(x=>dist(p,x)))))>8;});if(distinct||chosen.length===0)chosen.push(c);}
  if(policy)return chosen;
  const direct=out.find(c=>c.chain.some((p,j)=>j&&p.type==='elbow'&&c.chain[j-1].type==='elbow'&&dist(c.chain[j-1].end,p.start)<1e-6));if(direct&&!chosen.some(c=>c===direct)&&chosen.length>=limit)chosen[limit-1]=direct;else if(direct&&!chosen.includes(direct))chosen.push(direct);return chosen;
 }
 // Ranked by the whole desired spline, not just three guide positions or depth.
+function recoverSplineChain(i,state,settings){
+ try{
+  const parts=[];
+  for(const c of splineControls(i,state)){
+   const [a,b,d,e]=c,u=unit(sub(b,a)),v=unit(sub(e,d)),sweep=angle(u,v);
+   let part;
+   if(sweep<1e-6){part=straight(a,e);if(angle(part.startTangent,u)>1e-6)return null;}
+   else{part=elbow(a,u,sub(v,mul(u,dot(v,u))),CLR,deg(sweep));if(dist(part.end,e)>1e-6)return null;}
+   // Reject looping/warped cubics whose endpoint geometry merely matches an arc.
+   for(const t of [.25,.5,.75]){
+    const q=1-t,p=a.map((x,j)=>x*q*q*q+3*b[j]*q*q*t+3*d[j]*q*t*t+e[j]*t*t*t);
+    if(dist(p,part.type==='elbow'?part.point(t):add(a,sub(e,a),t))>1)return null;
+   }
+   parts.push(part);
+  }
+  const chain=splitElbows(parts);return validateRunner(chain,{maxDeviation:settings.maxDeviation,minStraight:0,minRadius:OD/2}).valid?chain:null;
+ }catch{return null;}
+}
 export function bestSplineRoutes(i,state,settings=state.compact??compactDefaults,limit=16){
- const policy=splineFitPolicy(i,state),s=structuredClone(state);
+ const policy=splineFitPolicy(i,state),s=structuredClone(state);policy.exact=recoverSplineChain(i,state,settings);
  s.runners[i].guides=state.runners[i].splineSegments?splineGuideSummary(splineControls(i,state)):s.runners[i].guides;s.runners[i].topology='direct';return compactRoutes(i,s,settings,limit,policy);
 }
 // Closest distance of two finite segments; robust for parallel segments.

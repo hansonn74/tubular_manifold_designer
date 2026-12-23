@@ -52,3 +52,11 @@ test('overlap exemption applies only when both samples are in the terminal merge
  const c=[straight([5,0,0],[5,150,0])],z=samplesWithTail(c);assert.equal(meetsClearance(x.points,z.points,5,100,x.tail,z.tail),false);
  assert.ok(clearance([a,c,null,null,null],s)[0].clearance<0);
 });
+test('one radial inclination adjusts all five mouth directions without shifting centres or changing socket assignment',async()=>{
+ const {radialInclination,commonRadialInclination,setEndMode}=await import('../src/geometry/collector.mjs');
+ const s=makeState(),mapping=s.runners.map(r=>r.socket),p=collectorPreset('v10'),before=p.ports.map(q=>[...q.position]);
+ radialInclination(p,17);assert.equal(p.type,'v14');assert.equal(commonRadialInclination(p),17);assert.deepEqual(p.ports.map(q=>q.position),before);s.pose.collector=p;
+ for(let j=0;j<5;j++){const m=localMouth(j,s.pose);assert.ok(Math.abs(m.direction[2]+Math.cos(17*Math.PI/180))<1e-9);assert.ok(m.position[0]*m.direction[0]+m.position[1]*m.direction[1]<0);}
+ assert.deepEqual(s.runners.map(r=>r.socket),mapping);radialInclination(p,0);for(let j=0;j<5;j++)near(localMouth(j,s.pose).direction,[0,0,-1]);
+ const fixed=setEndMode(s.pose,1,'fixed');assert.throws(()=>radialInclination(fixed.collector,20),/Unlock/);
+});

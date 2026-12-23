@@ -38,6 +38,22 @@ export function moveEndWorld(pose,i,position){
 export function mouthRing(i,pose,segments=48,od=48.3){const p=localMouth(i,pose),n=p.direction,u=unit(cross(n,Math.abs(n[0])<.9?[1,0,0]:[0,1,0])),v=cross(n,u);return Array.from({length:segments},(_,j)=>{const a=j*2*Math.PI/segments;return add(p.position,add(mul(u,od/2*Math.cos(a)),mul(v,od/2*Math.sin(a))));});}
 export function mouthClearance(pose,od=48.3){let min=Infinity;const p=Array.from({length:5},(_,i)=>localMouth(i,pose));for(let i=0;i<5;i++)for(let j=i+1;j<5;j++)min=Math.min(min,Math.hypot(...sub(p[i].position,p[j].position))-od);return min;}
 export function mouthSpan(pose){const p=Array.from({length:5},(_,i)=>localMouth(i,pose).position);return [0,1,2].map(k=>Math.max(...p.map(x=>x[k]))-Math.min(...p.map(x=>x[k])));}
+// Equal inward inclination about the collector axis; preserve each mouth centre
+// and socket assignment. Fixed world-space ends cannot be changed as a group.
+export function radialInclination(spec,tilt){
+ if(!Number.isFinite(tilt)||tilt<0||tilt>90)throw Error('Invalid radial inclination');
+ if(spec.ports.some(p=>p.endMode==='fixed'))throw Error('Unlock fixed mouths before changing all angles');
+ if(spec.type==='v10')spec.type='v14'; // immutable STL replaced by editable loft
+ for(const p of spec.ports){
+  const [x,y]=p.position;p.tilt=tilt;
+  if(Math.hypot(x,y)>1e-8)p.azimuth=deg(Math.atan2(-y,-x));
+ }
+ return spec;
+}
+export function commonRadialInclination(spec){
+ const tilt=spec.ports[0].tilt;
+ return tilt<=90&&spec.ports.every(p=>Math.abs(p.tilt-tilt)<1e-6)?tilt:null;
+}
 export function resizeMouths(spec,axis,value){if(spec.type==='v10'||spec.ports.some(p=>p.endMode==='fixed'))throw Error('Fixed mouths cannot be resized');if(!Number.isFinite(value)||value<0||value>500)throw Error('Invalid span');const p=spec.ports.map(x=>x.position[axis]),lo=Math.min(...p),hi=Math.max(...p),mid=(lo+hi)/2;if(axis===2){const shift=value-hi;for(const q of spec.ports)q.position[2]+=shift;}else if(hi-lo>1e-8){for(const q of spec.ports)q.position[axis]=mid+(q.position[axis]-mid)*value/(hi-lo);}else if(value){for(let i=0;i<5;i++)spec.ports[i].position[axis]=mid+(i-2)*value/4;}return spec;}
 export function t3Frame(pose){const t=specFor(pose).t3;return {position:add(t.offset,[0,0,-t.transition]),rotation:t.rotation};}
 function rectPoints(w,h,z=0){return [-1,1].flatMap(x=>[-1,1].map(y=>[x*w/2,y*h/2,z]));}
