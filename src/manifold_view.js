@@ -120,7 +120,7 @@ $('hose_controls').hidden=!isSpline(r);$('hose_shorten').disabled=$('hose_twist'
 const body=f.chain??(topologyOf(r)==='pieces'?buildPieceChain(selected,state):[]),stub=stubChain(selected,state),parts=[...stub,...body];$('parts').replaceChildren(...parts.map((p,i)=>{const x=document.createElement('div'),j=i;x.className='part'+(j===selectedPiece?' selected':'');x.textContent=(i+1)+'. '+p.type+' · '+p.length.toFixed(1)+' mm'+(p.type==='elbow'?' · '+p.sweep.toFixed(1)+'°':'')+(i?' · mitre '+joint(parts[i-1],p).mitreEach.toFixed(1)+'°/face':'')+(p.type==='straight'&&p.length<10?' · short cut':'');x.onclick=()=>{selectedPiece=j;refreshPieceEditor();drawRoutes();refresh();};return x;}));refreshPieceEditor();
 $('topology').value=topologyOf(r);$('topology').disabled=!!r.collectorDetached;$('piece_keep_ends').checked=!r.collectorDetached&&(r.keepEndsConnected??true);$('piece_keep_ends').disabled=r.locked||!!r.collectorDetached;
  $('piece_disconnect').disabled=r.locked||!!r.collectorDetached||!editableChain().length;
- $('piece_reconnect').disabled=r.locked||!editableChain().length;$('route_tweak').disabled=r.locked||!!worker||!editableChain().length;$('optimise_paths').disabled=!!worker||!state.runners.some((x,i)=>!x.locked&&!x.collectorDetached&&fits[i].chain&&!fits[i].stale);
+ $('piece_reconnect').disabled=r.locked||!editableChain().length;$('route_tweak').disabled=r.locked||!!worker||!editableChain().length;$('simplify_runner').disabled=!!worker||r.locked||!!r.collectorDetached||!f.chain||f.stale;$('optimise_paths').disabled=!!worker||!state.runners.some((x,i)=>!x.locked&&!x.collectorDetached&&fits[i].chain&&!fits[i].stale);
  $('disconnect_all').disabled=!state.runners.some((x,i)=>!x.locked&&!x.collectorDetached&&(fits[i].chain&&!fits[i].stale||topologyOf(x)==='pieces'&&x.pieces.length));
  $('reconnect_all').disabled=!state.runners.some(x=>x.collectorDetached&&!x.locked);$('guide_tol_label').hidden=topologyOf(r)!=='custom';$('guide_tol').value=r.guideTolerance??10;$('loop_controls').hidden=!hasLoop(r);if(r.loop)$('loop_span').value=r.loop.span;refreshBendClocking(r);for(const id of ['loop_move','loop_rotate','loop_auto','loop_span'])$(id).disabled=r.locked||!hasLoop(r);for(const id of ['loop_move','loop_rotate'])$(id).classList.toggle('active',mode===id);
 for(const [prefix,pose] of [['',state.pose],['head_',state.headPose]])for(const k of ['position','rotation'])pose[k].forEach((v,i)=>{const el=$(prefix+k+i);if(document.activeElement!==el)el.value=k==='rotation'?angleInput(v,-360,360):v.toFixed(1);});
@@ -220,9 +220,10 @@ function manufacturingEntries(includeOpen=false){
  });
 }
 function startManufacturing(action){
- if(worker||dragging)return;const index=selected,isTidy=action==='tidy',status=$(isTidy?'manufacturing_status':'piece_status'),before=JSON.stringify(state);
+ if(worker||dragging)return;const index=selected,isTidy=action==='tidy'||action==='simplify',status=$(isTidy?'manufacturing_status':'piece_status'),before=JSON.stringify(state);
  let entries;try{entries=manufacturingEntries(!isTidy);}catch(e){status.textContent='Cannot adopt current geometry: '+e.message;return;}
  if(!isTidy&&(!entries[index]?.length||state.runners[index].locked))return;
+ if(action==='simplify'&&(!entries[index]?.length||state.runners[index].locked))return;
  if(isTidy&&!entries.some((p,i)=>p?.length&&!state.runners[i].locked))return;
  transform.detach();mode='guide';$('compact_assembly').disabled=$('optimise_paths').disabled=$('route_tweak').disabled=$('compare_collectors').disabled=true;$('cancel_compact').disabled=false;
  status.textContent=isTidy?'Tidying fitted routes without changing their shape…':'Closing runner while allowing routing tweaks and checking nearby tubes…';
@@ -245,9 +246,10 @@ function startManufacturing(action){
    const r=data.result;status.textContent='Runner '+(index+1)+' reconnected · maximum path change '+r.shape.max.toFixed(1)+' mm'+(Number.isFinite(r.minClearance)&&r.minClearance<0?' · existing overlap remains ('+r.minClearance.toFixed(1)+' mm).':'.');
   }
  };
- worker.postMessage({action,index,state,entries,settings:state.compact});
+ worker.postMessage({action:isTidy?'tidy':action,index,state,entries,settings:state.compact,only:action==='simplify'?index:null});
 }
 $('optimise_paths').onclick=()=>startManufacturing('tidy');
+$('simplify_runner').onclick=()=>startManufacturing('simplify');
 $('route_tweak').onclick=()=>startManufacturing('reconnect_route');
 function selectedSpec(){
  if(selectedPiece<0)return null;
