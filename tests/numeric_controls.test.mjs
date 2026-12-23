@@ -28,6 +28,6 @@ test('applying another field does not quantise the untouched exact fit',()=>{
 });
 test('all static manifold angular controls have a one-degree step and integer bounds',()=>{
  const html=readFileSync(new URL('../manifold.html',import.meta.url),'utf8');
- const ids=['max_joint','piece_sweep','piece_roll','piece_mitre','piece_mitre_roll','mouth_tilt','mouth_yaw','radial_tilt',...Array.from({length:3},(_,i)=>['bend_roll_'+i,'bend_roll_num_'+i]).flat()];
+ const ids=['max_joint','piece_sweep','piece_roll','piece_mitre','piece_mitre_roll','mouth_tilt','mouth_yaw','radial_tilt','hose_twist_angle',...Array.from({length:3},(_,i)=>['bend_roll_'+i,'bend_roll_num_'+i]).flat()];
  for(const id of ids){const input=html.match(new RegExp('<input[^>]*id="'+id+'"[^>]*>'))?.[0];assert.ok(input,id);assert.match(input,/step="1"/,id);for(const a of ['min','max'])assert.match(input,new RegExp(a+'="-?\\d+"'),id);}
 });

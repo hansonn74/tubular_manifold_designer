@@ -33,7 +33,11 @@
 <div class="row"><button id="reset_bend_rolls">Reset bend clocking</button></div>
 </div><div class="sub" id="loop_status" role="status"></div><div class="sub">Clock each elbow at its inlet weld. 0° keeps the preceding bend plane; positive or negative angles twist the next bend out of plane. Connectors refit when released.</div></div>
 <div class="row"><button id="end_toggle">Drag collector end</button><span id="end_status" class="sub"></span></div><div class="row"><label>Merge overlap zone mm <input id="merge_zone" type="number" min="0" max="200" step="5" value="0"></label></div><div class="sub">Overlap allowed only within this distance of both tube ends. 0 = off.</div>
-<div class="row"><button id="edit_spline">Edit spline</button><button id="best_fit">Best Fit · measured bends</button></div><div class="sub">Drag to flex the tube; click a fitted piece to edit its stock geometry. Best Fit preserves the drawn sweep.</div><div id="spline_status" class="sub" role="status"></div>
+<div class="row"><button id="edit_spline">Edit spline</button><button id="best_fit">Best Fit · measured bends</button></div><div class="sub">Drag to flex the tube; click a fitted piece to edit its stock geometry. Best Fit preserves the drawn sweep.</div><div id="hose_controls" hidden>
+<div class="row"><label>Target length mm <input id="hose_length" type="number" min="1" max="10000" step="10" placeholder="90%"></label><button id="hose_shorten">Shorten hose</button></div>
+<div class="row"><label>Twist ° <input id="hose_twist_angle" type="number" min="-180" max="180" step="1" value="45"></label><label>Axis <select id="hose_twist_axis"><option value="head">Head outlet</option><option value="span">Between ends</option></select></label><button id="hose_twist">Twist hose</button></div>
+<div class="sub">Shorten with a target length (blank = 10% shorter). Twist rotates the body while retaining the two end positions and directions.</div>
+</div><div id="spline_status" class="sub" role="status"></div>
 <label>Fitted candidate <select id="candidate"></select></label>
 <div id="runner_report" class="report"></div>
 <div id="piece_editor" hidden>

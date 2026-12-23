@@ -173,21 +173,52 @@ function dragMetrics(controls){
  for(let i=0;i<points.length;i++)for(let j=i+1;j<points.length;j++)if((j-i)*step>OD*1.5)gap=Math.min(gap,dist(points[i],points[j]));
  return {length,segLengths,radius:Math.min(...radii),localRadii,gap};
 }
+// Rebuild a smooth hose from equally spaced centreline samples. Small
+// Bézier fragments created during dragging must not act as rigid links.
+function hoseSamples(controls){
+ return controls.flatMap((c,i)=>Array.from({length:25},(_,j)=>splinePoint([c],j/24)).slice(i?1:0));
+}
+function hoseFromPoints(pts,firstDir,lastDir){
+ const tangents=pts.map((p,j)=>j===0?firstDir:j===pts.length-1?lastDir:unit(sub(pts[j+1],pts[j-1])));
+ return pts.slice(0,-1).map((p,j)=>{
+  const q=pts[j+1],h=dist(p,q)/3;
+  return [[...p],add(p,tangents[j],h),add(q,tangents[j+1],-h),[...q]];
+ });
+}
+const endDirections=c=>[unit(sub(c[0][1],c[0][0])),unit(sub(c.at(-1)[3],c.at(-1)[2]))];
+export function regulariseHose(controls){
+ const dense=hoseSamples(controls),length=polylineLength(dense),count=Math.max(4,Math.min(MAX_SPLINE_SEGMENTS,Math.round(length/35)));
+ return hoseFromPoints(resample(dense,count),...endDirections(controls));
+}
+export function hoseShapeWarning(c){const m=dragMetrics(c);return m.radius<OD/2||m.gap<OD?'Desired shape has a tight bend or overlap; Best Fit must validate stock geometry.':'';}
+function hoseSafe(c,base){
+ const m=dragMetrics(c);
+ // A rubber hose can bend more tightly than the stock elbow radius.
+ // Guard gross collapse and nonlocal overlap, not each
+ // artificial Bézier segment's radius or length. Desired curves may still
+ // be temporarily tighter than the physical tube; Best Fit is authoritative.
+ return m.radius>=Math.min(OD*.35,base.radius*.85)-.5&&m.gap>=Math.min(OD*.8,base.gap)-.5;
+}
 export function prepareTubeDrag(controls,knot,{precise=false}={}){
  if(knot<1||knot>=controls.length)throw Error('Fixed spline endpoint');
- const original=structuredClone(controls),baseline=dragMetrics(original),s=[0];
+ let original=structuredClone(controls),baseline=dragMetrics(original),s=[0];
  for(const l of baseline.segLengths)s.push(s.at(-1)+l);
+ // Preserve the grab location but distribute very uneven tiny fragments
+ // across a new, arc-length spaced chain before applying a deformation.
+ if(Math.min(...baseline.segLengths)<8&&Math.max(...baseline.segLengths)>40){
+  const f=s[knot]/s.at(-1);original=regulariseHose(original);baseline=dragMetrics(original);s=[0];
+  for(const l of baseline.segLengths)s.push(s.at(-1)+l);
+  knot=Math.max(1,Math.min(original.length-1,Math.round(f*original.length)));
+ }
  return {original,baseline,s,knot,precise};
 }
 export function bendTubeDrag(prepared,delta){
  const {original,baseline,s,knot,precise}=prepared,anchor=s[knot];
- // Shift uses finer influence, never an unconstrained single-knot translation.
- const width=CLR*(precise?1.9:3.5),smooth=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
+ const width=CLR*(precise?2.5:5),smooth=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
  function deform(factor){
   return original.map((seg,i)=>seg.map((p,j)=>{
    if(i===0&&j<2||i===original.length-1&&j>1)return [...p];
    const pos=s[i]+(s[i+1]-s[i])*j/3,d=Math.abs(pos-anchor);
-   // Taper both end effects continuously, even if the influence spans the tube.
    const fade=smooth(pos/Math.max(1,Math.min(anchor,width/2)))*smooth((s.at(-1)-pos)/Math.max(1,Math.min(s.at(-1)-anchor,width/2)));
    const w=smooth(1-d/width)*fade;
    return add(p,delta,w*factor);
@@ -195,18 +226,61 @@ export function bendTubeDrag(prepared,delta){
  }
  function acceptable(c){
   const m=dragMetrics(c);
-  if(m.length<baseline.length*.9||m.length>baseline.length*1.15)return false;
-  if(m.segLengths.some((l,i)=>l<baseline.segLengths[i]*.7||l>baseline.segLengths[i]*1.4))return false;
-  // Permit gradual correction of an existing kink, not further tightening.
-  if(m.radius<Math.min(CLR*.78,baseline.radius*.94)-.5)return false;
-  if(m.localRadii.some((r,i)=>r<Math.min(CLR*.78,baseline.localRadii[i]*.94)-.5))return false;
-  if(m.gap<Math.min(OD,baseline.gap)-.5)return false;
-  return true;
+  if(m.length<baseline.length*.78||m.length>baseline.length*1.25)return false;
+  // Straight sections resist concertina compression; curved hose can
+  // redistribute considerably more slack as the user bends it.
+  const straight=baseline.radius>CLR*10;
+  if(m.segLengths.some((l,i)=>baseline.segLengths[i]>15&&(l<baseline.segLengths[i]*(straight?.7:.35)||l>baseline.segLengths[i]*1.8)))return false;
+  return hoseSafe(c,baseline);
  }
  let candidate=deform(1);if(acceptable(candidate))return {controls:candidate,fraction:1};
  let lo=0,hi=1,best=original;
- for(let j=0;j<10;j++){const mid=(lo+hi)/2,c=deform(mid);if(acceptable(c)){lo=mid;best=c;}else hi=mid;}
+ for(let j=0;j<12;j++){const mid=(lo+hi)/2,c=deform(mid);if(acceptable(c)){lo=mid;best=c;}else hi=mid;}
  return {controls:best,fraction:lo};
+}
+// Rotate the hose body around the head outlet or the line between its
+// sockets, tapering near the collector. End positions and tangent axes stay fixed.
+export function twistHose(controls,degrees,axisMode='head'){
+ const dense=hoseSamples(controls),base=dragMetrics(controls),count=Math.max(4,Math.min(MAX_SPLINE_SEGMENTS,Math.round(base.length/35))),pts=resample(dense,count);
+ const a=pts[0],b=pts.at(-1),dirs=endDirections(controls),axis=axisMode==='span'?unit(sub(b,a)):dirs[0];
+ const angle=Math.max(-180,Math.min(180,degrees))*Math.PI/180;
+ const cross=(u,v)=>[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+ const rotate=(p,t)=>{const v=sub(p,a);return add(a,add(add(mul(v,Math.cos(t)),cross(axis,v),Math.sin(t)),axis,dot(axis,v)*(1-Math.cos(t))));};
+ function candidate(f,mode){
+  const t=angle*f,correction=sub(b,rotate(b,t));
+  return hoseFromPoints(pts.map((p,j)=>{
+   if(j===0||j===count)return p;
+   const u=j/count;
+   if(mode===0){const ease=u*u*(3-2*u);return add(rotate(p,t),correction,ease);}
+   const x=Math.min(1,(1-u)/.5),fade=x*x*(3-2*x);
+   return rotate(p,t*fade);
+  }),...dirs);
+ }
+ if(!Number.isFinite(angle)||Math.abs(angle)<1e-8||norm(axis)<.5)return {controls,fraction:0};
+ // Try a full twist first, then smaller steps. A deliberate hose edit
+ // may redistribute slack but may not collapse the tube through itself.
+ for(const f of [1,.875,.75,.625,.5,.375,.25,.125,.0625]){
+  for(const mode of [0,1]){const c=candidate(f,mode);const length=dragMetrics(c).length;if(hoseSafe(c,base)&&length>=base.length*.78&&length<base.length*1.3)return {controls:c,fraction:f};}
+ }
+ return {controls,fraction:0};
+}
+// Shorten by contracting the hose's excess excursion towards the socket
+// chord, preserving the shape's order and both fixture tangent axes.
+export function shortenHose(controls,targetLength){
+ const base=dragMetrics(controls),pts=resample(hoseSamples(controls),Math.max(4,Math.min(MAX_SPLINE_SEGMENTS,Math.round(base.length/35)))),a=pts[0],b=pts.at(-1),dirs=endDirections(controls),count=pts.length-1;
+ if(!Number.isFinite(targetLength)||targetLength>=base.length-1)return {controls,length:base.length};
+ const target=Math.max(dist(a,b),targetLength);
+ let best=controls,length=base.length;
+ // Scan continuously rather than assuming the shape/collision constraints
+ // are monotone. Keep the closest feasible shorter result to the request.
+ for(let k=1;k<=100;k++){
+  const f=k/100,c=hoseFromPoints(pts.map((p,j)=>lerp(p,lerp(a,b,j/count),f)),...dirs),m=dragMetrics(c);
+  if(m.length>=length||!hoseSafe(c,base))continue;
+  if(m.length<target&&Math.abs(m.length-target)>Math.abs(length-target))continue;
+  best=c;length=m.length;
+  if(length<=target)break;
+ }
+ return {controls:best,length};
 }
 
 // A stub change translates the attached section rather than changing only
