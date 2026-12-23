@@ -3,7 +3,7 @@ import {compactDefaults,maxJointDeviation,routeDepth} from './compact.mjs';
 import {COLLECTOR_TYPES,collectorPreset} from './collector.mjs';
 import {clearance,guideError,stubChain,stubLength,OD,CLR} from './manifold.mjs';
 import {joint} from './fabrication.mjs';
-import {splineSamples,polylineLength} from './spline.mjs';
+import {splineSamples,polylineLength,MAX_SPLINE_SEGMENTS} from './spline.mjs';
 
 export const ASSEMBLY_FORMAT='tubular_manifold_designer';
 export const ASSEMBLY_VERSION=1;
@@ -26,6 +26,11 @@ export function validateState(v){
  object(v,'state');const headPose=pose(v.headPose,'headPose'),p=pose(v.pose,'pose');
  if(v.pose.collector!==undefined)p.collector=validateCollector(v.pose.collector,'pose.collector');
  const runners=array(v.runners,'runners',5).map((x,i)=>{const q='runners.'+i;object(x,q);const r={socket:integer(x.socket,q+'.socket',0,4),guides:array(x.guides,q+'.guides',3).map((g,j)=>vec(g,q+'.guides.'+j)),locked:bool(x.locked,q+'.locked'),candidate:integer(x.candidate,q+'.candidate',0,10000)};
+ if(x.splineSegments!==undefined){
+  if(!Array.isArray(x.splineSegments)||x.splineSegments.length<1||x.splineSegments.length>MAX_SPLINE_SEGMENTS)fail(q+'.splineSegments');
+  r.splineSegments=x.splineSegments.map((seg,j)=>array(seg,q+'.splineSegments.'+j,4).map((pt,k)=>vec(pt,q+'.splineSegments.'+j+'.'+k)));
+  for(let j=1;j<r.splineSegments.length;j++)if(Math.hypot(...r.splineSegments[j][0].map((v,k)=>v-r.splineSegments[j-1][3][k]))>1e-6)fail(q+'.splineSegments disconnected');
+ }
  if(x.splineFitted!==undefined)r.splineFitted=bool(x.splineFitted,q+'.splineFitted');
  if(x.stub!==undefined)r.stub=num(x.stub,q+'.stub',0,100);
  if(x.topology!==undefined){if(!['direct','u_turn','loop','custom','spline'].includes(x.topology))fail(q+'.topology');r.topology=x.topology;}
@@ -48,7 +53,7 @@ export function fitDiagnostics(state,fits){
  return {runners,clearance:clearance(fits.map(f=>f.chain),state),fitted:runners.filter(r=>r.status==='fitted').length};
 }
 export function exportAssembly(state,fits,{view,assetLoaded=false,status={},recentAttempts=[]}={}){
- return JSON.stringify({format:ASSEMBLY_FORMAT,version:ASSEMBLY_VERSION,exportedAt:new Date().toISOString(),solverRevision:'phase_03_increment_06',units:{length:'mm',angle:'degrees'},tube:{od:OD,clr:CLR},state:validateState(state),...(view?{view:validateView(view)}:{}),assets:{v10CollectorLoaded:assetLoaded},diagnostics:{...fitDiagnostics(state,fits),status},recentAttempts:recentAttempts.slice(-20)},null,2);
+ return JSON.stringify({format:ASSEMBLY_FORMAT,version:ASSEMBLY_VERSION,exportedAt:new Date().toISOString(),solverRevision:'phase_03_increment_07',units:{length:'mm',angle:'degrees'},tube:{od:OD,clr:CLR},state:validateState(state),...(view?{view:validateView(view)}:{}),assets:{v10CollectorLoaded:assetLoaded},diagnostics:{...fitDiagnostics(state,fits),status},recentAttempts:recentAttempts.slice(-20)},null,2);
 }
 export function parseAssembly(text){
  if(typeof text!=='string'||text.length>MAX_FILE_BYTES)throw Error('Assembly file too large');

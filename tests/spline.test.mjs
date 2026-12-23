@@ -32,3 +32,27 @@ test('unfitted and fitted spline edit state round trip, preserve original guides
  const f=Array.from({length:5},()=>({options:[],chain:null,stale:false}));const d=JSON.parse(exportAssembly(s,f));assert.ok(d.diagnostics.runners[0].desiredSplineLength>0);assert.deepEqual(parseAssembly(JSON.stringify(d)).state,s);
  assert.deepEqual(h.undo(),unfitted);assert.equal(h.redo().runners[0].splineFitted,true);
 });
+test('arbitrary tube grab splits cubic exactly before movement, with fixed end tangents',async()=>{
+ const {grabSpline,nearestSplinePoint,pullSpline,moveSplineKnot,splitSplineSegment}=await import('../src/geometry/spline.mjs');
+ const s=makeState(),controls=splineControls(0,s),seg=controls[1],t=.42,target=splinePoint([seg],t);
+ const hit=nearestSplinePoint(controls,target);assert.equal(hit.segment,1);assert.ok(dist(hit.point,target)<.1);
+ const grab=grabSpline(controls,{segment:1,t,point:target});
+ assert.equal(grab.controls.length,controls.length+1);assert.deepEqual(grab.controls[0],controls[0]);
+ for(let i=0;i<=20;i++){const u=i/20;const actual=u<t?splinePoint([grab.controls[1]],u/t):splinePoint([grab.controls[2]],(u-t)/(1-t));near(actual,splinePoint([seg],u));}
+ const delta=[12,6,-18],p=grab.controls[grab.knot-1][3],moved=pullSpline(grab.controls,grab.knot,delta),precise=moveSplineKnot(grab.controls,grab.knot,delta);
+ near(moved[grab.knot-1][3],p.map((x,i)=>x+delta[i]));assert.deepEqual(moved[0].slice(0,2),controls[0].slice(0,2));assert.deepEqual(moved.at(-1).slice(2),controls.at(-1).slice(2));
+ assert.deepEqual(precise[0],grab.controls[0]);for(let i=1;i<moved.length;i++)near(moved[i-1][3],moved[i][0]);
+ assert.throws(()=>moveSplineKnot(controls,0,delta));
+});
+test('grabbed spline shape survives save/load and fixture changes maintain endpoints',async()=>{
+ const {grabSpline,pullSpline,splineGuideSummary,seedSplineSegments}=await import('../src/geometry/spline.mjs');
+ const s={...makeState(),compact:{...compactDefaults}},r=s.runners[0],c=compactRoutes(0,s,s.compact)[0];assert.ok(c);
+ const path=seedSplineSegments(0,s,c.chain);assert.equal(path.length,c.chain.length);
+ for(let j=0;j<path.length;j++)for(let k=0;k<=10;k++){const t=k/10,part=c.chain[j],q=part.type==='elbow'?part.point(t):part.start.map((x,i)=>x+(part.end[i]-x)*t);assert.ok(dist(splinePoint([path[j]],t),q)<.6);}
+ const target=splinePoint([path[0]],.5),grab=grabSpline(path,{segment:0,t:.5,point:target});
+ Object.assign(r,{topology:'spline',splineFitted:false,splineSegments:pullSpline(grab.controls,grab.knot,[0,10,5])});r.guides=splineGuideSummary(r.splineSegments);
+ const empty=Array.from({length:5},()=>({options:[],chain:null,stale:false}));
+ const loaded=parseAssembly(exportAssembly(s,empty)).state;assert.deepEqual(loaded,s);assert.deepEqual(splineSamples(0,loaded),splineSamples(0,s));
+ loaded.pose.position[1]+=10;const shifted=splineControls(0,loaded);near(shifted.at(-1)[3],socket(r.socket,loaded.pose).position);near(shifted[0][0],source(0,loaded).position);
+ loaded.runners[0].splineSegments[1][0][0]+=1;assert.throws(()=>exportAssembly(loaded,empty),/disconnected/);
+});

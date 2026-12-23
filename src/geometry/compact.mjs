@@ -2,7 +2,7 @@
 import {straight,elbow,validateRunner,joint} from './fabrication.mjs';
 import {OD,CLR,STUB,stubChain,stubLength,source,socket,splitElbows,sampleChain,rotate,add,sub,dist,guideError,fitRunner,makeState} from './manifold.mjs';
 import {topologyOf,hasLoop,topologyRoutes,honoursGuides,autoPlaceLoop,bridgeRoutes,selfClear} from './topology.mjs';
-import {splineFitPolicy} from './spline.mjs';
+import {splineFitPolicy,splineControls,splineGuideSummary} from './spline.mjs';
 import {collectorDepth,fixtureWithinEnvelope,mouthClearance,collectorPreset,withCollectorPreset,COLLECTOR_TYPES} from './collector.mjs';
 const dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0),mul=(a,s)=>a.map(v=>v*s),norm=a=>Math.hypot(...a),unit=a=>{const n=norm(a);if(n<1e-8)throw Error('Degenerate segment');return mul(a,1/n);};
 const rad=x=>x*Math.PI/180,deg=x=>x*180/Math.PI;
@@ -73,7 +73,7 @@ export function compactRoutes(i,state,settings=state.compact??compactDefaults,li
 // Ranked by the whole desired spline, not just three guide positions or depth.
 export function bestSplineRoutes(i,state,settings=state.compact??compactDefaults,limit=16){
  const policy=splineFitPolicy(i,state),s=structuredClone(state);
- s.runners[i].topology='direct';return compactRoutes(i,s,settings,limit,policy);
+ s.runners[i].guides=state.runners[i].splineSegments?splineGuideSummary(splineControls(i,state)):s.runners[i].guides;s.runners[i].topology='direct';return compactRoutes(i,s,settings,limit,policy);
 }
 // Closest distance of two finite segments; robust for parallel segments.
 function segDist(p,q,r,s){const u=sub(q,p),v=sub(s,r),w=sub(p,r),a=dot(u,u),b=dot(u,v),c=dot(v,v),d=dot(u,w),e=dot(v,w),D=a*c-b*b;let x=D>1e-12?Math.max(0,Math.min(1,(b*e-c*d)/D)):0;let y=c>1e-12?(b*x+e)/c:0;if(y<0||y>1){y=Math.max(0,Math.min(1,y));x=a>1e-12?Math.max(0,Math.min(1,(b*y-d)/a)):0;}return norm(add(add(w,u,x),v,-y));}
