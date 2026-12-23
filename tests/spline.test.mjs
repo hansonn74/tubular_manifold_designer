@@ -92,10 +92,10 @@ test('Best Fit approximates an oversized freehand 270-degree sweep with stock be
  assert.ok(opts[0].splineError.rms<15);assert.ok(opts[0].chain.every(g=>g.type==='straight'||g.radius===CLR));
 
 });
-test('converting an unfitted 270-degree loop to spline keeps the entire loop ghost',async()=>{
+test('converting an unfitted articulated loop to spline keeps the entire spatial loop ghost',async()=>{
  const {seedSplineSegments}=await import('../src/geometry/spline.mjs');
  const {loopSeed,loopTemplate}=await import('../src/geometry/topology.mjs');
- const s=makeState(),r=s.runners[0];r.topology='loop';r.loop=loopSeed(0,s,'loop',45,35,15,1,true);
+ const s=makeState(),r=s.runners[0];r.topology='loop';r.loop=loopSeed(0,s,'loop',45,35,15,1,true);r.loop.rolls=[0,55,-35];
  const body=loopTemplate(r.loop,'loop'),c=seedSplineSegments(0,s,null);
  assert.equal(c.length,body.length+2);
  near(c[0][0],source(0,s).position);near(c.at(-1)[3],socket(r.socket,s.pose).position);

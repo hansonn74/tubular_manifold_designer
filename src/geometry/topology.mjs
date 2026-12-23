@@ -7,7 +7,22 @@ const ang=(a,b)=>Math.acos(clamp(dot(a,b)));
 export const topologyOf=r=>r.topology??'direct';
 export const hasLoop=r=>['u_turn','loop'].includes(topologyOf(r));
 function euler(t,n){const z=cross(t,n),pitch=Math.asin(clamp(-t[2]));if(Math.abs(Math.cos(pitch))<1e-8)return [0,deg(pitch),deg(Math.atan2(-n[0],n[1]))];return [deg(Math.atan2(n[2],z[2])),deg(pitch),deg(Math.atan2(t[1],t[0]))];}
-export function loopTemplate(config,kind){if(!config||!['u_turn','loop'].includes(kind)||!Number.isFinite(config.span)||config.span<0||config.span>250)throw Error('Invalid loop');let p=config.position,t=rotate([1,0,0],config.rotation),n=rotate([0,1,0],config.rotation),out=[];for(let j=0;j<(kind==='u_turn'?2:3);j++){const part=elbow(p,t,n,CLR,STOCK_SWEEP);out.push(part);p=part.end;[t,n]=[part.endTangent,add(mul(n,Math.cos(rad(STOCK_SWEEP))),t,-Math.sin(rad(STOCK_SWEEP)))];if(j===0&&config.span>1e-7){const end=add(p,t,config.span);out.push(straight(p,end));p=end;}}return out;}
+// Each elbow is clocked around its own inlet tangent, not a world axis.
+// Transport the bend frame through each arc so subsequent rolls are relative
+// to the newly oriented upstream weld. Zero rolls reproduce legacy loops.
+export function loopTemplate(config,kind){
+ if(!config||!['u_turn','loop'].includes(kind)||!Number.isFinite(config.span)||config.span<0||config.span>250)throw Error('Invalid loop');
+ const count=kind==='u_turn'?2:3,rolls=config.rolls??Array(count).fill(0);
+ if(!Array.isArray(rolls)||rolls.length!==count||rolls.some(r=>!Number.isFinite(r)||Math.abs(r)>180))throw Error('Invalid bend clocking');
+ let p=config.position,t=rotate([1,0,0],config.rotation),n=rotate([0,1,0],config.rotation),out=[];
+ for(let j=0;j<count;j++){
+  const r=rad(rolls[j]);n=add(mul(n,Math.cos(r)),cross(t,n),Math.sin(r));
+  const part=elbow(p,t,n,CLR,STOCK_SWEEP);out.push(part);p=part.end;
+  [t,n]=[part.endTangent,add(mul(n,Math.cos(rad(STOCK_SWEEP))),t,-Math.sin(rad(STOCK_SWEEP)))];
+  if(j===0&&config.span>1e-7){const end=add(p,t,config.span);out.push(straight(p,end));p=end;}
+ }
+ return out;
+}
 export function loopSeed(i,state,kind,roll=0,span=0,lead=0,flip=1,planar=false){const a=source(i,state),head=state.headPose.rotation,theta=rad(roll),n=rotate([Math.cos(theta),0,Math.sin(theta)],head),t=a.direction;if(kind==='u_turn'&&!planar)return {position:add(a.position,t,lead),rotation:euler(t,n),span};const side=mul(unit(cross(t,n)),flip);return {position:add(add(add(a.position,t,CLR),n,CLR),n,lead),rotation:euler(n,side),span};}
 function appendStraight(arr,p,q){if(dist(p,q)>1e-6)arr.push(straight(p,q));}
 function arc(p,t,v){const a=ang(t,v);if(a<1e-7)return null;if(a>Math.PI-1e-6)throw Error('Reversal');return elbow(p,t,v,CLR,deg(a));}
@@ -44,4 +59,4 @@ export function topologyRoutes(i,state,settings,limit,fitCompact,depthOf,withinE
  for(const x of before)for(const y of after){const chain=[...x.chain,...body,...y.chain];if(!withinEnvelope(chain,state,settings)||!selfClear([...stubChain(i,state),...chain])||!validateRunner(chain,{maxDeviation:settings.maxDeviation,minStraight:0}).valid)continue;const depth=depthOf(chain,state),length=chain.reduce((s,p)=>s+p.length,0),error=guideError(chain,r.guides);out.push({chain,depth,length,error,score:depth*3+length*.15+chain.length*2,loopStart:x.chain.length,loopCount:body.length});}
  return out.sort((a,b)=>a.score-b.score).slice(0,limit);
 }
-export function autoPlaceLoop(i,state,settings,fitCompact,depthOf,withinEnvelope){const kind=topologyOf(state.runners[i]);let best=null;for(const planar of kind==='u_turn'?[true,false]:[true])for(const roll of [0,90,180,270,45,135,225,315])for(const lead of [0,45,90])for(const flip of planar?[1,-1]:[1]){const config=loopSeed(i,state,kind,roll,state.runners[i].loop?.span??(kind==='loop'?35:0),lead,flip,planar),s=structuredClone(state);s.runners[i].loop=config;const result=topologyRoutes(i,s,settings,1,fitCompact,depthOf,withinEnvelope)[0];if(result&&(!best||result.score<best.score))best={config,...result};}return best;}
+export function autoPlaceLoop(i,state,settings,fitCompact,depthOf,withinEnvelope){const kind=topologyOf(state.runners[i]);let best=null;for(const planar of kind==='u_turn'?[true,false]:[true])for(const roll of [0,90,180,270,45,135,225,315])for(const lead of [0,45,90])for(const flip of planar?[1,-1]:[1]){const config=loopSeed(i,state,kind,roll,state.runners[i].loop?.span??(kind==='loop'?35:0),lead,flip,planar),s=structuredClone(state);if(state.runners[i].loop?.rolls)config.rolls=[...state.runners[i].loop.rolls];s.runners[i].loop=config;const result=topologyRoutes(i,s,settings,1,fitCompact,depthOf,withinEnvelope)[0];if(result&&(!best||result.score<best.score))best={config,...result};}return best;}

@@ -36,3 +36,11 @@ test('free and world-fixed collector ends and allowance zone survive JSON interc
  const s=state();s.pose=setEndMode(s.pose,0,'drag');s.pose=moveEndWorld(s.pose,0,[10,100,-30]);s.pose=setEndMode(s.pose,0,'fixed');s.pose=setEndMode(s.pose,1,'drag');s.mergeZone=75;
  const loaded=parseAssembly(exportAssembly(s,empty())).state;assert.deepEqual(loaded,s);loaded.pose.position[0]+=100;assert.deepEqual(mouthWorld(0,loaded.pose),mouthWorld(0,s.pose));
 });
+
+test('articulated loop clocking survives JSON round trip and undo; legacy loops need no clock fields',()=>{
+ const s=state(),r=s.runners[0];r.topology='loop';r.loop=loopSeed(0,s,'loop',45,35);const before=structuredClone(s),h=history(s);
+ r.loop.rolls=[0,60,-25];h.record(s);
+ assert.deepEqual(parseAssembly(exportAssembly(s,empty())).state,s);assert.deepEqual(h.undo(),before);assert.deepEqual(h.redo(),s);
+ assert.deepEqual(parseAssembly(exportAssembly(before,empty())).state,before);
+ for(const rolls of [[0,15],[0,0,181],[0,'20',0]]){const bad=structuredClone(s);bad.runners[0].loop.rolls=rolls;assert.throws(()=>exportAssembly(bad,empty()),/rolls/);}
+});

@@ -13,3 +13,25 @@ test('explicit 270 degree loop retained at tighter collector pose',()=>{const s=
 test('required guides must be visited in order within tolerance',()=>{const c=[straight([0,0,0],[100,0,0])];assert.ok(honoursGuides(c,[[20,2,0],[80,2,0]],3));assert.equal(honoursGuides(c,[[80,0,0],[20,0,0]],3),false);assert.equal(honoursGuides(c,[[50,20,0]],3),false);});
 test('invalid loop placement never silently falls back to direct',()=>{const s=makeState([0,270,70],[3,2,4,1,0],'v10');s.runners[0].topology='u_turn';s.runners[0].loop={position:[0,-500,0],rotation:[0,0,0],span:0};assert.deepEqual(compactRoutes(0,s,compactDefaults),[]);});
 test('undo retains topology, anchor position, rotation and stub length',()=>{const s=makeState([0,270,70],[3,2,4,1,0],'v10'),h=history(s);s.runners[0].stub=0;s.runners[0].topology='loop';s.runners[0].loop=loopSeed(0,s,'loop',90,35);h.record(s);assert.equal(h.undo().runners[0].topology,undefined);assert.deepEqual(h.redo(),s);});
+
+test('clocking each elbow produces a spatial loop without moving upstream bends or opening welds',()=>{
+ const config={position:[0,0,0],rotation:[0,0,0],span:25},flat=loopTemplate(config,'loop');
+ const tilted=loopTemplate({...config,rolls:[0,65,-40]},'loop');
+ for(let j=0;j<2;j++){near(tilted[j].start,flat[j].start);near(tilted[j].end,flat[j].end);}
+ assert.ok(Math.abs(tilted[2].end[2])>20);
+ const lastOnly=loopTemplate({...config,rolls:[0,65,0]},'loop');
+ near(lastOnly[2].end,tilted[2].end);assert.ok(dist(lastOnly.at(-1).end,tilted.at(-1).end)>10);
+ assert.ok(tilted.filter(g=>g.type==='elbow').every(g=>g.radius===CLR&&g.sweep===STOCK_SWEEP));
+ assert.ok(validateRunner(tilted,{minStraight:0,maxDeviation:.0001}).valid);
+ for(let j=1;j<tilted.length;j++){near(tilted[j-1].end,tilted[j].start);near(tilted[j-1].endTangent,tilted[j].startTangent);}
+ const zero=loopTemplate({...config,rolls:[0,0,0]},'loop');for(let j=0;j<flat.length;j++)near(zero[j].end,flat[j].end);
+ assert.throws(()=>loopTemplate({...config,rolls:[0,20]},'loop'),/clocking/);
+ assert.throws(()=>loopTemplate({...config,rolls:[0,181,0]},'loop'),/clocking/);
+});
+test('articulated return is preserved in fitted route, including its exact three-dimensional welds',()=>{
+ const s=makeState([0,270,70],[3,2,4,1,0],'v10');s.pose.position[1]=190;s.runners[0].stub=0;s.runners[0].topology='u_turn';
+ s.runners[0].loop={position:[-182,90,0],rotation:[180,0,90],span:0,rolls:[0,20]};
+ const body=loopTemplate(s.runners[0].loop,'u_turn'),candidates=compactRoutes(0,s,compactDefaults);
+ assert.ok(candidates.length);
+ for(const c of candidates){assert.equal(c.loopCount,body.length);for(let j=0;j<body.length;j++){near(c.chain[c.loopStart+j].start,body[j].start);near(c.chain[c.loopStart+j].end,body[j].end);}near(c.chain.at(-1).end,socket(s.runners[0].socket,s.pose).position);assert.ok(selfClear(c.chain));}
+});
