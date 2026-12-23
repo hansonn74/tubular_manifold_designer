@@ -74,7 +74,7 @@ export function fitDiagnostics(state,fits){
  return {runners,clearance:clearance(fits.map(f=>f.chain),state),fitted:runners.filter(r=>r.status==='fitted').length};
 }
 export function exportAssembly(state,fits,{view,assetLoaded=false,status={},recentAttempts=[]}={}){
- return JSON.stringify({format:ASSEMBLY_FORMAT,version:ASSEMBLY_VERSION,exportedAt:new Date().toISOString(),solverRevision:'phase_03_increment_15',units:{length:'mm',angle:'degrees'},tube:{od:OD,clr:CLR,stockSweep:STOCK_SWEEP},state:validateState(state),...(view?{view:validateView(view)}:{}),assets:{v10CollectorLoaded:assetLoaded},diagnostics:{...fitDiagnostics(state,fits),status},recentAttempts:recentAttempts.slice(-20)},null,2);
+ return JSON.stringify({format:ASSEMBLY_FORMAT,version:ASSEMBLY_VERSION,exportedAt:new Date().toISOString(),solverRevision:'phase_03_increment_16',units:{length:'mm',angle:'degrees'},tube:{od:OD,clr:CLR,stockSweep:STOCK_SWEEP},state:validateState(state),...(view?{view:validateView(view)}:{}),assets:{v10CollectorLoaded:assetLoaded},diagnostics:{...fitDiagnostics(state,fits),status},recentAttempts:recentAttempts.slice(-20)},null,2);
 }
 export function parseAssembly(text){
  if(typeof text!=='string'||text.length>MAX_FILE_BYTES)throw Error('Assembly file too large');
@@ -84,7 +84,7 @@ export function parseAssembly(text){
  const state=validateState(data.state);
  // Legacy explicit runners start after a separate inlet lead. Preserve
  // every weld and pose by folding that lead into the piece list on load.
- if(!['phase_03_increment_14','phase_03_increment_15'].includes(data.solverRevision))state.runners.forEach((r,i)=>{
+ if(!['phase_03_increment_14','phase_03_increment_15','phase_03_increment_16'].includes(data.solverRevision))state.runners.forEach((r,i)=>{
   if(r.topology==='pieces'&&stubLength(i,state)>1e-7){r.pieces=materialisePieces(i,state);r.stub=0;r.candidate=0;}
  });
  return {state,view:validateView(data.view)};

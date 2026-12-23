@@ -1,3 +1,4 @@
+import {angleInput,lengthInput,editedNumber,azimuthInput} from './numeric_controls.mjs';
 import {buildPieceChain,materialisePieces,detachRunner,newPiece,MAX_PIECES} from './geometry/pieces.mjs';
 import * as T from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
@@ -18,7 +19,7 @@ const renderer=new T.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math
 const orbit=new OrbitControls(camera,renderer.domElement);orbit.enableDamping=true;
 const grid=new T.GridHelper(700,28,0x405461,0x263945);grid.rotation.x=Math.PI/2;grid.position.z=-80;scene.add(grid,new T.AxesHelper(70),new T.HemisphereLight(0xd8ebff,0x45515a,2.3));
 for(const [xyz,intensity] of [[[300,-350,400],3], [[-300,450,180],1.5]]){const l=new T.DirectionalLight(0xffffff,intensity);l.position.set(...xyz);scene.add(l);}
-const transform=new TransformControls(camera,renderer.domElement);transform.setSize(.75);scene.add(transform.getHelper());
+const transform=new TransformControls(camera,renderer.domElement);transform.setSize(.75);transform.setRotationSnap(rad(1));scene.add(transform.getHelper());
 const material=(color,extra={})=>new T.MeshStandardMaterial({color,roughness:.38,metalness:.22,...extra});
 function clear(group){for(const o of [...group.children]){group.remove(o);o.traverse(m=>{m.geometry?.dispose();m.material?.dispose();});}}
 function circleHole(shape,x,y,r){const h=new T.Path();h.absarc(x,y,r,0,Math.PI*2,true);shape.holes.push(h);}
@@ -105,9 +106,9 @@ function guideDisplay(){const r=state.runners[selected],loop=hasLoop(r)&&r.loop;
  clear(loopPreview);let n=0;for(const g of parts){const mesh=tube(g,g.type==='elbow'?[0xffb154,0xf18b48,0xe9c279][n++]:0xaa7955);mesh.material.transparent=true;mesh.material.opacity=.58;mesh.material.depthWrite=false;loopPreview.add(mesh,ring(g.start,g.startTangent,0xffdcab));}const end=parts.at(-1);loopPreview.add(ring(end.end,end.endTangent,0xffdcab));}
  syncLoopPreview();}const points=isSpline(r)?splineControls(selected,state).slice(0,-1).map(c=>c[3]):r.guides;handles.forEach((h,i)=>{if(points[i])h.position.copy(V(points[i]));h.scale.setScalar(isSpline(r)?1.2:1);h.visible=!!points[i]&&showSplineKnots&&mode==='guide'&&!r.locked&&!loop;});guideGroup.visible=mode==='guide'&&!loop&&topologyOf(r)!=='pieces';guideLine.visible=topologyOf(r)!=='pieces'&&(showSplineKnots||isSpline(r)&&r.splineFitted);guideLine.geometry.dispose();guideLine.geometry=new T.BufferGeometry().setFromPoints((isSpline(r)?splineSamples(selected,state):routePoints(selected,state)).map(V));}
 function refreshCollector(){const spec=specFor(state.pose),p=effectivePort(mouthSelected,state.pose),span=mouthSpan(state.pose),gap=mouthClearance(state.pose);$('collector_type').value=spec.type;$('mouth_id').value=mouthSelected;
- const radial=commonRadialInclination(spec),radialDisabled=spec.ports.some(p=>p.endMode==='fixed');if(document.activeElement!==$('radial_tilt'))$('radial_tilt').value=radial===null?'':radial.toFixed(1);$('radial_tilt').disabled=$('radial_apply').disabled=radialDisabled;
- for(const [id,value] of [['collector_x',span[0]],['collector_y',span[1]],['collector_z',Math.max(...Array.from({length:5},(_,i)=>localMouth(i,state.pose).position[2]))],['mouth_tilt',p.tilt],['mouth_yaw',p.azimuth],['transition_len',spec.t3.transition]]){const el=$(id);if(document.activeElement!==el)el.value=value.toFixed(1);if(id!=='transition_len')el.disabled=spec.type==='v10'||(id.startsWith('collector_')?spec.ports.some(p=>p.endMode==='fixed'):endMode(mouthSelected,state.pose)==='fixed');}
- for(const [prefix,values] of [['mouth_position',p.position],['t3_offset',spec.t3.offset],['t3_rotation',spec.t3.rotation]])values.forEach((v,i)=>{const el=$(prefix+i);if(document.activeElement!==el)el.value=v.toFixed(1);if(prefix==='mouth_position')el.disabled=spec.type==='v10'||endMode(mouthSelected,state.pose)==='fixed';});
+ const radial=commonRadialInclination(spec),radialDisabled=spec.ports.some(p=>p.endMode==='fixed');if(document.activeElement!==$('radial_tilt'))$('radial_tilt').value=radial===null?'':angleInput(radial,0,90);$('radial_tilt').disabled=$('radial_apply').disabled=radialDisabled;
+ for(const [id,value] of [['collector_x',span[0]],['collector_y',span[1]],['collector_z',Math.max(...Array.from({length:5},(_,i)=>localMouth(i,state.pose).position[2]))],['mouth_tilt',p.tilt],['mouth_yaw',p.azimuth],['transition_len',spec.t3.transition]]){const el=$(id);if(document.activeElement!==el)el.value=id==='mouth_tilt'?angleInput(value,0,180):id==='mouth_yaw'?azimuthInput(value):value.toFixed(1);if(id!=='transition_len')el.disabled=spec.type==='v10'||(id.startsWith('collector_')?spec.ports.some(p=>p.endMode==='fixed'):endMode(mouthSelected,state.pose)==='fixed');}
+ for(const [prefix,values] of [['mouth_position',p.position],['t3_offset',spec.t3.offset],['t3_rotation',spec.t3.rotation]])values.forEach((v,i)=>{const el=$(prefix+i);if(document.activeElement!==el)el.value=prefix==='t3_rotation'?angleInput(v,-500,500):v.toFixed(1);if(prefix==='mouth_position')el.disabled=spec.type==='v10'||endMode(mouthSelected,state.pose)==='fixed';});
  for(const id of ['mouth_move','mouth_rotate']){$(id).disabled=spec.type==='v10'||endMode(mouthSelected,state.pose)==='fixed';$(id).classList.toggle('active',mode===id);}const full=Math.max(collectorDepth(state),...fits.filter(f=>f.chain&&!f.stale).map(f=>routeDepth(f.chain,state)));$('collector_report').innerHTML='<span class="'+(gap<0?(state.mergeZone>0?'warn':'bad'):gap<state.compact.clearance?'warn':'good')+'">Mouth-centre separation margin '+gap.toFixed(1)+' mm'+(gap<0&&state.mergeZone>0?' (intentional merge allowance)':'')+'</span><br>Collector depth '+collectorDepth(state).toFixed(1)+' mm<br>'+(fits.every(f=>f.chain&&!f.stale)?'Complete envelope ':'Partial envelope ')+full.toFixed(1)+' mm'+(!fixtureWithinEnvelope(state,state.compact)?'<br><span class="warn">Collector outside active envelope</span>':'');}
 function refresh(){refreshCollector();const pairs=clearance(fits.map(f=>f.chain),state),valid=fits.filter(f=>f.chain&&!f.stale).length,outside=pairs.filter(p=>p.clearance!==null),min=outside.length?Math.min(...outside.map(x=>x.clearance)):null;const target=state.compact.enabled||state.runners.some(isSpline)?state.compact.clearance:5,issues=outside.filter(p=>p.clearance<target),mergePairs=pairs.filter(p=>p.mergeClearance!==undefined&&p.mergeClearance!==null&&p.mergeClearance<target);
 $('summary').innerHTML='<b class="'+(valid===5?'good':'warn')+'">'+valid+'/5 current routes fitted</b><br>'+ (min===null?'Clearance unavailable': '<span class="'+(min<0?'bad':min<target?'warn':'good')+'">Sampled minimum clearance '+min.toFixed(1)+' mm</span>')+(state.runners.some(r=>r.collectorDetached)?'<br>Detached runners excluded from fitted clearance checks.':'')+(state.mergeZone>0?'<br>'+mergePairs.length+' pair(s) within intentional '+state.mergeZone+' mm merge zone':'')+(issues.length?'<br>'+issues.map(p=>'R'+(p.a+1)+' ↔ R'+(p.b+1)+': '+p.clearance.toFixed(1)+' mm').join('<br>'):'');
@@ -122,8 +123,8 @@ $('topology').value=topologyOf(r);$('topology').disabled=!!r.collectorDetached;$
  $('piece_reconnect').disabled=r.locked||!editableChain().length;
  $('disconnect_all').disabled=!state.runners.some((x,i)=>!x.locked&&!x.collectorDetached&&(fits[i].chain&&!fits[i].stale||topologyOf(x)==='pieces'&&x.pieces.length));
  $('reconnect_all').disabled=!state.runners.some(x=>x.collectorDetached&&!x.locked);$('guide_tol_label').hidden=topologyOf(r)!=='custom';$('guide_tol').value=r.guideTolerance??10;$('loop_controls').hidden=!hasLoop(r);if(r.loop)$('loop_span').value=r.loop.span;refreshBendClocking(r);for(const id of ['loop_move','loop_rotate','loop_auto','loop_span'])$(id).disabled=r.locked||!hasLoop(r);for(const id of ['loop_move','loop_rotate'])$(id).classList.toggle('active',mode===id);
-for(const [prefix,pose] of [['',state.pose],['head_',state.headPose]])for(const k of ['position','rotation'])pose[k].forEach((v,i)=>{const el=$(prefix+k+i);if(document.activeElement!==el)el.value=v.toFixed(1);});
-$('routing_mode').value=state.compact.enabled?'compact':'guide';for(const [id,key] of [['max_joint','maxDeviation'],['min_clearance','clearance'],['max_depth','maxDepth'],['max_width','maxWidth'],['max_height','maxHeight']])if(document.activeElement!==$(id))$(id).value=state.compact[key];$('undo').disabled=!journal.canUndo();$('redo').disabled=!journal.canRedo();for(const id of ['move','rotate','head_move','head_rotate'])$(id).classList.toggle('active',mode===id);}
+for(const [prefix,pose] of [['',state.pose],['head_',state.headPose]])for(const k of ['position','rotation'])pose[k].forEach((v,i)=>{const el=$(prefix+k+i);if(document.activeElement!==el)el.value=k==='rotation'?angleInput(v,-360,360):v.toFixed(1);});
+$('routing_mode').value=state.compact.enabled?'compact':'guide';for(const [id,key] of [['max_joint','maxDeviation'],['min_clearance','clearance'],['max_depth','maxDepth'],['max_width','maxWidth'],['max_height','maxHeight']])if(document.activeElement!==$(id))$(id).value=key==='maxDeviation'?angleInput(state.compact[key],0,10):state.compact[key];$('undo').disabled=!journal.canUndo();$('redo').disabled=!journal.canRedo();for(const id of ['move','rotate','head_move','head_rotate'])$(id).classList.toggle('active',mode===id);}
 function snapshotAttempt(status='edit'){
  recentAttempts.push({at:new Date().toISOString(),status,state:structuredClone(state),runners:fits.map((f,i)=>({runner:i,socket:state.runners[i].socket,candidate:state.runners[i].candidate,candidateCount:f.options.length,status:f.stale?'previous_fit':f.chain?'fitted':'no_fit'}))});
  if(recentAttempts.length>20)recentAttempts.shift();
@@ -158,7 +159,7 @@ $('assembly_file').onchange=async()=>{
 function restore(s){selectedPiece=-1;stopSearch('');$('spline_status').textContent='';fits.forEach(f=>Object.assign(f,{options:[],chain:null,poseKey:'',stale:false}));state={...s,compact:s.compact??{...compactDefaults}};transform.detach();mode='guide';collectorPose();guideDisplay();refit([0,1,2,3,4]);}
 let worker=null;
 function stopSearch(message){if(worker&&message)snapshotAttempt(message);worker?.terminate();worker=null;$('compact_assembly').disabled=false;$('compare_collectors').disabled=false;$('cancel_compact').disabled=true;$('compact_status').textContent=message;$('loop_status').textContent=message;$('best_fit').disabled=!isSpline(state.runners[selected])||state.runners[selected].locked;$('edit_spline').disabled=state.runners[selected].locked||!!state.runners[selected].collectorDetached;}
-function readSettings(){return {enabled:true,maxDeviation:Math.max(0,Math.min(10,Number($('max_joint').value)||0)),clearance:Math.max(0,Math.min(30,Number($('min_clearance').value)||0)),maxDepth:Math.max(0,Math.min(2000,Number($('max_depth').value)||0)),maxWidth:Math.max(0,Math.min(2000,Number($('max_width').value)||0)),maxHeight:Math.max(0,Math.min(2000,Number($('max_height').value)||0))};}
+function readSettings(){return {enabled:true,maxDeviation:editedNumber($('max_joint').valueAsNumber,state.compact.maxDeviation,v=>angleInput(v,0,10)),clearance:Math.max(0,Math.min(30,Number($('min_clearance').value)||0)),maxDepth:Math.max(0,Math.min(2000,Number($('max_depth').value)||0)),maxWidth:Math.max(0,Math.min(2000,Number($('max_width').value)||0)),maxHeight:Math.max(0,Math.min(2000,Number($('max_height').value)||0))};}
 function startSpline(){
  const r=state.runners[selected];if(r.locked||r.collectorDetached||worker)return;transform.detach();mode='guide';
  if(!isSpline(r)){r.splineSegments=seedSplineSegments(selected,state,fits[selected].chain??(topologyOf(r)==='pieces'?buildPieceChain(selected,state):null));r.guides=splineGuideSummary(r.splineSegments);r.topology='spline';r.splineFitted=false;r.candidate=0;refit([selected]);record();}
@@ -181,7 +182,7 @@ $('best_fit').onclick=()=>{
  worker.postMessage({action:'spline',state,index:i,settings});
 };
 $('routing_mode').onchange=()=>{stopSearch('');state.compact={...readSettings(),enabled:$('routing_mode').value==='compact'};refit([0,1,2,3,4],true);record();};
-for(const id of ['max_joint','min_clearance','max_depth','max_width','max_height'])$(id).onchange=()=>{stopSearch('');state.compact={...readSettings(),enabled:state.compact.enabled};if(state.compact.enabled||state.runners.some(r=>topologyOf(r)!=='direct'))refit([0,1,2,3,4],true);record();};
+for(const id of ['max_joint','min_clearance','max_depth','max_width','max_height'])$(id).onchange=()=>{if(id==='max_joint')$(id).value=angleInput($(id).valueAsNumber,0,10);stopSearch('');state.compact={...readSettings(),enabled:state.compact.enabled};if(state.compact.enabled||state.runners.some(r=>topologyOf(r)!=='direct'))refit([0,1,2,3,4],true);record();};
 $('cancel_compact').onclick=()=>{$('spline_status').textContent='Search cancelled; desired spline retained.';stopSearch('Search cancelled. Assembly unchanged.');$('collector_comparison').textContent='Search cancelled; assembly unchanged.';};
 $('compact_assembly').onclick=()=>{if(worker)return;if(state.runners.some(r=>isSpline(r)||topologyOf(r)==='pieces')){$('compact_status').textContent='Fit each spline or edited piece chain individually; compact assembly search is for guide/loop topologies.';return;}const before=JSON.stringify(state),settings=readSettings();$('compact_assembly').disabled=true;$('cancel_compact').disabled=false;$('compact_status').textContent='Searching runner candidates…';worker=new Worker(new URL('./compact_worker.js',import.meta.url),{type:'module'});worker.onerror=()=>stopSearch('Search worker failed; assembly unchanged.');worker.onmessage=({data})=>{if(data.type==='progress'){$('compact_status').textContent=data.done<5?'Runner candidates '+data.done+'/5':'Checking compatible socket assignments…';return;}if(data.type==='error'){stopSearch(data.message);return;}const result=data.result;if(JSON.stringify(state)!==before||dragging){stopSearch('Assembly edited during search; result discarded.');return;}if(!result.ok){stopSearch(result.reason+'; previous assembly retained.');return;}state.compact=settings;result.assignments.forEach((a,i)=>Object.assign(state.runners[i],a));guideDisplay();refit([0,1,2,3,4]);record();stopSearch('Compatible candidate found: '+result.depth.toFixed(1)+' mm runner depth; '+result.nodes+' search nodes.');};worker.postMessage({state,settings});};
 function editableChain(){const r=state.runners[selected];return (fits[selected].stale?null:fits[selected].chain)??(topologyOf(r)==='pieces'?buildPieceChain(selected,state):[]);}
@@ -195,8 +196,8 @@ function refreshPieceEditor(){
  $('piece_editor').hidden=!spec&&!manual;
  if(!spec&&!manual)return;
  $('piece_label').textContent=spec?'Piece '+(selectedPiece+1)+(manual&&selectedPiece<r.pieces.length?' · explicit':' · edit to adopt fitted pieces'):'No piece selected · add a straight or bend';
- if(spec){$('piece_type').value=spec.type;$('piece_length').value=spec.length??40;$('piece_sweep').value=spec.sweep??STOCK_SWEEP;$('piece_roll').value=spec.roll??0;$('piece_mitre').value=spec.mitre??0;$('piece_mitre_roll').value=spec.mitreRoll??0;}
- pieceFields();$('piece_apply').disabled=$('piece_delete').disabled=!spec||r.locked;$('piece_before').disabled=$('piece_after').disabled=r.locked;
+ if(spec){$('piece_type').value=spec.type;$('piece_length').value=lengthInput(spec.length);$('piece_sweep').value=angleInput(spec.sweep,1,STOCK_SWEEP,STOCK_SWEEP);$('piece_roll').value=angleInput(spec.roll);$('piece_mitre').value=angleInput(spec.mitre,0,state.compact.maxDeviation);$('piece_mitre_roll').value=angleInput(spec.mitreRoll);}
+ $('piece_sweep').max=Math.floor(STOCK_SWEEP);$('piece_mitre').max=Math.floor(state.compact.maxDeviation);pieceFields();$('piece_apply').disabled=$('piece_delete').disabled=!spec||r.locked;$('piece_before').disabled=$('piece_after').disabled=r.locked;
  $('piece_mitre').disabled=$('piece_mitre_roll').disabled=r.locked||selectedPiece<=0;
 }
 function adoptPieces(){
@@ -209,15 +210,16 @@ function enterPieceMode(){
  try{const parts=adoptPieces();r.pieces=parts.length?parts:[newPiece()];}catch(e){$('spline_status').textContent=e.message;refresh();return;}
  r.stub=0;r.topology='pieces';r.candidate=0;r.splineFitted=false;selectedPiece=0;stopSearch('');transform.detach();mode='guide';guideDisplay();refit([selected],true);record();
 }
-function formPiece(){
- const bounded=(id,lo,hi,fallback)=>{const n=$(id).valueAsNumber;return Number.isFinite(n)?Math.max(lo,Math.min(hi,n)):fallback;};
- const type=$('piece_type').value,mitre=bounded('piece_mitre',0,state.compact.maxDeviation,0),mitreRoll=bounded('piece_mitre_roll',-180,180,0);
- return type==='straight'?{type,length:bounded('piece_length',.1,2000,40),roll:bounded('piece_roll',-180,180,0),mitre,mitreRoll}:{type:'elbow',sweep:bounded('piece_sweep',.1,STOCK_SWEEP,STOCK_SWEEP),roll:bounded('piece_roll',-180,180,0),mitre,mitreRoll};
+function formPiece(original=null){
+ const type=$('piece_type').value,prior=original?.type===type?original:null;
+ const read=(id,key,normalise)=>editedNumber($(id).valueAsNumber,prior?.[key],normalise);
+ const mitre=read('piece_mitre','mitre',v=>angleInput(v,0,state.compact.maxDeviation)),mitreRoll=read('piece_mitre_roll','mitreRoll',v=>angleInput(v)),roll=read('piece_roll','roll',v=>angleInput(v));
+ return type==='straight'?{type,length:read('piece_length','length',v=>lengthInput(v)),roll,mitre,mitreRoll}:{type:'elbow',sweep:read('piece_sweep','sweep',v=>angleInput(v,1,STOCK_SWEEP,STOCK_SWEEP)),roll,mitre,mitreRoll};
 }
 function editPiece(action){
  const r=state.runners[selected];if(r.locked)return;
  try{
-  let parts=adoptPieces(),nextSelected=selectedPiece;const j=selectedPiece,spec=formPiece();
+  let parts=adoptPieces(),nextSelected=selectedPiece;const j=selectedPiece,spec=formPiece(action==='apply'?parts[j]:null);
   if(action==='apply'){if(j<0||j>=parts.length)return;parts[j]=spec;}
   else if(action==='delete'){if(j<0||j>=parts.length)return;parts.splice(j,1);nextSelected=Math.min(j,parts.length-1);}
   else if(action!=='reconnect'){if(parts.length>=MAX_PIECES)throw Error('Maximum '+MAX_PIECES+' editable pieces');const at=j<0?parts.length:j+(action==='after'?1:0);parts.splice(at,0,spec);nextSelected=at;}
@@ -234,6 +236,10 @@ function editPiece(action){
  }catch(e){$('piece_status').textContent=e.message;}
 }
 $('piece_type').onchange=pieceFields;
+for(const [id,normalise] of [['piece_length',v=>lengthInput(v)],['piece_sweep',v=>angleInput(v,1,STOCK_SWEEP,STOCK_SWEEP)],['piece_roll',v=>angleInput(v)],['piece_mitre',v=>angleInput(v,0,state.compact.maxDeviation)],['piece_mitre_roll',v=>angleInput(v)]]){
+ $(id).onchange=()=>{if(Number.isFinite($(id).valueAsNumber))$(id).value=normalise($(id).valueAsNumber);};
+}
+
 $('piece_keep_ends').onchange=()=>{const r=state.runners[selected];if(r.locked||r.collectorDetached)return;r.keepEndsConnected=$('piece_keep_ends').checked;record();};
 for(const [id,action] of [['piece_apply','apply'],['piece_before','before'],['piece_after','after'],['piece_delete','delete'],['piece_reconnect','reconnect']])$(id).onclick=()=>editPiece(action);
 function disconnectRunners(indices){
@@ -267,7 +273,7 @@ function refreshBendClocking(r){
  $('bend_roll_row_2').hidden=count===2;
  $('reset_bend_rolls').disabled=r.locked||!hasLoop(r);
  for(let j=0;j<3;j++){
-  const v=r.loop?.rolls?.[j]??0,slider=$('bend_roll_'+j),num=$('bend_roll_num_'+j);
+  const v=angleInput(r.loop?.rolls?.[j]??0),slider=$('bend_roll_'+j),num=$('bend_roll_num_'+j);
   slider.disabled=num.disabled=r.locked||!hasLoop(r)||j>=count;
   if(document.activeElement!==slider)slider.value=v;
   if(document.activeElement!==num)num.value=v;
@@ -276,7 +282,7 @@ function refreshBendClocking(r){
 function previewClocking(j,value){
  const r=state.runners[selected];if(!hasLoop(r)||!r.loop||r.locked||!Number.isFinite(value))return false;
  const count=topologyOf(r)==='u_turn'?2:3;if(j>=count)return false;
- const v=Math.max(-180,Math.min(180,value));
+ const v=angleInput(value);
  if((r.loop.rolls?.[j]??0)===v)return false;
  stopSearch('');transform.detach();mode='guide';r.loop.rolls??=Array(count).fill(0);r.loop.rolls[j]=v;
  $('bend_roll_'+j).value=$('bend_roll_num_'+j).value=v;
@@ -291,7 +297,7 @@ for(let j=0;j<3;j++){
  const slider=$('bend_roll_'+j),num=$('bend_roll_num_'+j);
  slider.oninput=()=>previewClocking(j,slider.valueAsNumber);
  slider.onchange=()=>finishClocking();
- num.onchange=()=>{if(previewClocking(j,num.valueAsNumber))finishClocking();else refreshBendClocking(state.runners[selected]);};
+ num.onchange=()=>{if(previewClocking(j,num.valueAsNumber))finishClocking();else{num.value=angleInput(state.runners[selected].loop?.rolls?.[j]??0);refreshBendClocking(state.runners[selected]);}};
 }
 $('reset_bend_rolls').onclick=()=>{
  const r=state.runners[selected];if(!hasLoop(r)||!r.loop||r.locked)return;
@@ -326,18 +332,19 @@ $('mouth_id').onchange=()=>{mouthSelected=Number($('mouth_id').value);updateColl
 $('mouth_move').onclick=()=>selectMouth('mouth_move');$('mouth_rotate').onclick=()=>selectMouth('mouth_rotate');
 $('show_merge').onchange=updateCollectorModel;
 for(const [i,id] of ['collector_x','collector_y','collector_z'].entries())$(id).onchange=()=>{const n=$(id).valueAsNumber;if(Number.isFinite(n)&&!specFor(state.pose).ports.some(p=>p.endMode==='fixed'))editCollector(s=>resizeMouths(s,i,Math.max(0,Math.min(500,n))));};
-for(const [id,key,lo,hi] of [['mouth_tilt','tilt',0,180],['mouth_yaw','azimuth',-360,360]])$(id).onchange=()=>{const n=$(id).valueAsNumber;if(Number.isFinite(n)&&endMode(mouthSelected,state.pose)!=='fixed')editCollector(s=>s.ports[mouthSelected][key]=Math.max(lo,Math.min(hi,n)),[state.runners.findIndex(r=>r.socket===mouthSelected)]);};
+for(const [id,key,lo,hi] of [['mouth_tilt','tilt',0,180],['mouth_yaw','azimuth',-360,360]])$(id).onchange=()=>{const n=$(id).valueAsNumber;if(Number.isFinite(n)&&endMode(mouthSelected,state.pose)!=='fixed'){const v=angleInput(n,lo,hi);$(id).value=v;editCollector(s=>s.ports[mouthSelected][key]=v,[state.runners.findIndex(r=>r.socket===mouthSelected)]);}};
+$('radial_tilt').onchange=()=>{const n=$('radial_tilt').valueAsNumber;if(Number.isFinite(n))$('radial_tilt').value=angleInput(n,0,90);};
 $('radial_apply').onclick=()=>{
  const n=$('radial_tilt').valueAsNumber;if(!Number.isFinite(n)||specFor(state.pose).ports.some(p=>p.endMode==='fixed'))return;
  // Preserve drawn path while changing only endpoint tangents, even for fitted runners.
  stopSearch('');transform.detach();mode='guide';
  for(let i=0;i<5;i++){if(!isSpline(state.runners[i]))ensureEndSpline(i);}
- const spec=structuredClone(specFor(state.pose));radialInclination(spec,Math.max(0,Math.min(90,n)));state.pose.collector=spec;
+ const spec=structuredClone(specFor(state.pose));$('radial_tilt').value=angleInput(n,0,90);radialInclination(spec,angleInput(n,0,90));state.pose.collector=spec;
  for(let i=0;i<5;i++)updateEndSpline(i);
  collectorPose();guideDisplay();const explicit=state.runners.flatMap((r,i)=>topologyOf(r)==='pieces'?[i]:[]);if(explicit.length)refitMovedFixtures(explicit);else drawRoutes();record();$('spline_status').textContent='All mouth inclinations updated. Explicit pieces retained; use Best Fit on desired splines.';
 };
 $('transition_len').onchange=()=>{const n=$('transition_len').valueAsNumber;if(Number.isFinite(n))editCollector(s=>s.t3.transition=Math.max(0,Math.min(150,n)),[]);};
-for(const prefix of ['mouth_position','t3_offset','t3_rotation'])for(let i=0;i<3;i++){const label=document.createElement('label'),input=document.createElement('input');label.textContent='XYZ'[i];input.type='number';input.step=5;input.id=prefix+i;label.append(input);$(prefix).append(label);input.onchange=()=>{const n=input.valueAsNumber;if(!Number.isFinite(n)||prefix==='mouth_position'&&endMode(mouthSelected,state.pose)==='fixed')return;editCollector(s=>{const arr=prefix==='mouth_position'?s.ports[mouthSelected].position:s.t3[prefix==='t3_offset'?'offset':'rotation'];arr[i]=Math.max(-500,Math.min(500,n));},prefix==='mouth_position'?[state.runners.findIndex(r=>r.socket===mouthSelected)]:[]);};}
+for(const prefix of ['mouth_position','t3_offset','t3_rotation'])for(let i=0;i<3;i++){const label=document.createElement('label'),input=document.createElement('input');label.textContent='XYZ'[i];input.type='number';input.step=prefix==='t3_rotation'?1:5;if(prefix==='t3_rotation'){input.min=-500;input.max=500;}input.id=prefix+i;label.append(input);$(prefix).append(label);input.onchange=()=>{const n=input.valueAsNumber;if(!Number.isFinite(n)||prefix==='mouth_position'&&endMode(mouthSelected,state.pose)==='fixed')return;editCollector(s=>{const arr=prefix==='mouth_position'?s.ports[mouthSelected].position:s.t3[prefix==='t3_offset'?'offset':'rotation'];arr[i]=prefix==='t3_rotation'?angleInput(n,-500,500):Math.max(-500,Math.min(500,n));input.value=arr[i];},prefix==='mouth_position'?[state.runners.findIndex(r=>r.socket===mouthSelected)]:[]);};}
 for(const id of ['t3_move','t3_rotate'])$(id).onclick=()=>{mode=id;transform.setMode(id.endsWith('rotate')?'rotate':'translate');transform.attach(outlet);guideDisplay();refresh();$('hint').textContent='Position the T3 independently of the inlet mouths.';};
 $('v12_trial').onclick=()=>{stopSearch('');restore(v12Trial());record();$('collector_comparison').textContent='Loaded tested V12 trial; Undo restores previous layout.';};
 
@@ -345,7 +352,7 @@ $('compare_collectors').onclick=()=>{if(worker)return;if(specFor(state.pose).por
 function selectMode(m){mode=m;transform.setMode(m.endsWith('rotate')?'rotate':'translate');transform.attach(m.startsWith('head_')?head:collector);guideDisplay();refresh();$('hint').textContent='Drag the fixture gizmo; all five runners refit to their new endpoints.';}
 for(const id of ['move','rotate','head_move','head_rotate'])$(id).onclick=()=>selectMode(id);
 $('undo').onclick=()=>restore(journal.undo());$('redo').onclick=()=>restore(journal.redo());$('reset').onclick=()=>{restore(makeState());record();};
-for(const [prefix,key] of [['','pose'],['head_','headPose']])for(const k of ['position','rotation'])for(let i=0;i<3;i++){const label=document.createElement('label'),input=document.createElement('input');label.textContent='XYZ'[i];input.type='number';input.step=5;input.id=prefix+k+i;label.append(input);$(prefix+k).append(label);input.onchange=()=>{const pose=state[key];if(!Number.isFinite(input.valueAsNumber)){input.value=pose[k][i];return;}pose[k][i]=input.valueAsNumber;collectorPose();guideDisplay();refitMovedFixtures([0,1,2,3,4]);record();};}
+for(const [prefix,key] of [['','pose'],['head_','headPose']])for(const k of ['position','rotation'])for(let i=0;i<3;i++){const label=document.createElement('label'),input=document.createElement('input');label.textContent='XYZ'[i];input.type='number';input.step=k==='rotation'?1:5;if(k==='rotation'){input.min=-360;input.max=360;}input.id=prefix+k+i;label.append(input);$(prefix+k).append(label);input.onchange=()=>{const pose=state[key];if(!Number.isFinite(input.valueAsNumber)){input.value=pose[k][i];return;}pose[k][i]=k==='rotation'?angleInput(input.valueAsNumber,-360,360):input.valueAsNumber;input.value=pose[k][i];collectorPose();guideDisplay();refitMovedFixtures([0,1,2,3,4]);record();};}
 for(let i=0;i<5;i++)$('socket').add(new Option(i+1,i));
 $('socket').onchange=()=>{if(specFor(state.pose).ports.some(p=>p.endMode)){refresh();return;}changeSocket(state,selected,Number($('socket').value));guideDisplay();refitMovedFixtures([0,1,2,3,4]);record();};
 $('lock').onchange=()=>{state.runners[selected].locked=$('lock').checked;if(state.runners[selected].locked)transform.detach();guideDisplay();if(state.compact.enabled)refit([selected],true);record();};
