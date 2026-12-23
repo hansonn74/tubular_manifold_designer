@@ -81,7 +81,7 @@ function meetsClearance(a,b,min){
  return true;
 }
 export async function compactAssembly(state,settings=state.compact??compactDefaults,{progress=()=>{},maxNodes=120000,limit=12}={}){
- if(mouthClearance(state.pose)<-1e-6)return {ok:false,nodes:0,reason:'Collector mouth centres too close for tube OD'};if(!fixtureWithinEnvelope(state,settings))return {ok:false,nodes:0,reason:'Collector/T3 envelope outside packaging limits'};
+ if(mouthClearance(state.pose)<-1e-6)return {ok:false,nodes:0,reason:'Collector mouth centres too close for tube OD'};if(!fixtureWithinEnvelope(state,settings))return {ok:false,nodes:0,reason:'Collector envelope outside packaging limits'};
  const pools=[];for(let i=0;i<5;i++){const row=[];for(let j=0;j<5;j++){if(state.runners[i].locked&&j!==state.runners[i].socket)continue;const s=structuredClone(state);s.runners[i].socket=j;const opts=compactRoutes(i,s,settings,16);opts.forEach((c,k)=>{if(k>=limit&&!(k===opts.length-1&&c.chain.some((p,j)=>j&&p.type==='elbow'&&c.chain[j-1].type==='elbow')))return;row.push({...c,i,j,k,samples:sampleChain([...stubChain(i,s),...c.chain],5),id:i+':'+j+':'+k});});await new Promise(r=>setTimeout(r,0));}row.sort((a,b)=>a.depth-b.depth||a.length-b.length);pools.push(row);progress(i+1,5);}
  if(pools.some(p=>!p.length))return {ok:false,reason:'At least one runner has no candidate within constraints',nodes:0};
  const order=[0,1,2,3,4].sort((a,b)=>pools[a].length-pools[b].length),cache=new Map();let best=null,nodes=0;
@@ -93,9 +93,9 @@ export async function compactAssembly(state,settings=state.compact??compactDefau
 }
 export function maxJointDeviation(chain){return chain.slice(1).reduce((m,p,i)=>Math.max(m,joint(chain[i],p).deviation),0);}
 
-// Compare fixed collector/T3 datum, fixture orientation, guides, loop poses and clearance.
+// Compare fixed collector outlet datum, fixture orientation, guides, loop poses and clearance.
 export async function compareCollectors(state,settings,{progress=()=>{},maxNodes=120000}={}){const results=[];for(const type of COLLECTOR_TYPES){const s=structuredClone(state);s.pose=withCollectorPreset(s.pose,type);const r=await compactAssembly(s,settings,{maxNodes,progress:(done,total)=>progress(type,done,total)});results.push({type,...r,fixtureDepth:collectorDepth(s)});progress(type,5,5);}return results;}
 
 // Reproducible controlled trial; storing assignments preserves the exact chosen
 // candidates, rather than forcing users to rerun the full comparison.
-export function v12Trial(){const s=makeState();s.pose.position[1]=190;s.pose=withCollectorPreset(s.pose,'v12');s.compact={...compactDefaults,enabled:true};const mapping=[4,0,1,2,3],candidates=[5,0,0,0,3];s.runners.forEach((r,i)=>Object.assign(r,{stub:0,socket:mapping[i],candidate:candidates[i]}));return s;}
+export function v12Trial(){const s=makeState();s.pose.position[1]=190;s.pose=withCollectorPreset(s.pose,'v12',{preserveT3:true});s.compact={...compactDefaults,enabled:true};const mapping=[4,0,1,2,3],candidates=[5,0,0,0,3];s.runners.forEach((r,i)=>Object.assign(r,{stub:0,socket:mapping[i],candidate:candidates[i]}));return s;}

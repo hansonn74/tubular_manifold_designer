@@ -1,7 +1,7 @@
 // Collector packaging prototypes. Coordinate system: outlet at local Z=0,
 // flow towards -Z. Mouth angles refer to incoming flow, not outward normals.
 // These envelopes are not fabricated collector solids or validated flow paths.
-export const COLLECTOR_TYPES=['v10','v11','v12','v13'];
+export const COLLECTOR_TYPES=['v10','v11','v12','v13','v14'];
 const rad=x=>x*Math.PI/180,deg=x=>x*180/Math.PI;
 const add=(a,b)=>a.map((v,i)=>v+b[i]),sub=(a,b)=>a.map((v,i)=>v-b[i]),mul=(a,k)=>a.map(v=>v*k),dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],unit=a=>mul(a,1/Math.hypot(...a));
 export const T3_DIMS={width:112,height:76,thickness:12,aperture:[60,43],transition:18};
@@ -11,7 +11,7 @@ const radial=(height,tilt)=>Array.from({length:5},(_,i)=>{const a=i*72;return po
 const inward=(x,y,z,tilt)=>port([x,y,z],tilt,deg(Math.atan2(-y,-x)));
 export function collectorPreset(type='v10'){
  if(!COLLECTOR_TYPES.includes(type))throw Error('Unknown collector');
- const ports=type==='v10'?radial(42,45):type==='v11'?radial(29,18):type==='v12'?[inward(-55,-24,32,15),inward(0,-24,28,8),inward(55,-24,32,15),inward(27.5,24,36,12),inward(-27.5,24,36,12)]:[inward(-110,0,38,28),inward(-55,0,32,15),port([0,0,28],0,0),inward(55,0,32,15),inward(110,0,38,28)];
+ const ports=type==='v10'?radial(42,45):type==='v11'?radial(29,18):type==='v14'?[port([-55,-24,30],0),port([0,-24,30],0),port([55,-24,30],0),port([27.5,24,30],0),port([-27.5,24,30],0)]:type==='v12'?[inward(-55,-24,32,15),inward(0,-24,28,8),inward(55,-24,32,15),inward(27.5,24,36,12),inward(-27.5,24,36,12)]:[inward(-110,0,38,28),inward(-55,0,32,15),port([0,0,28],0,0),inward(55,0,32,15),inward(110,0,38,28)];
  return {type,ports,t3:{offset:[0,0,0],rotation:[0,0,0],transition:type==='v10'?18:0}};
 }
 export function specFor(pose){return pose?.collector??collectorPreset();}
@@ -24,9 +24,22 @@ export function resizeMouths(spec,axis,value){if(spec.type==='v10')throw Error('
 export function t3Frame(pose){const t=specFor(pose).t3;return {position:add(t.offset,[0,0,-t.transition]),rotation:t.rotation};}
 function rectPoints(w,h,z=0){return [-1,1].flatMap(x=>[-1,1].map(y=>[x*w/2,y*h/2,z]));}
 export function t3Points(pose,aperture=false){const f=t3Frame(pose),d=T3_DIMS;return (aperture?rectPoints(d.aperture[0]+6,d.aperture[1]+6):[...rectPoints(d.width,d.height),...rectPoints(d.width,d.height,-d.thickness)]).map(p=>add(f.position,rotateLocal(p,f.rotation)));}
-export function bodyPoints(pose){if(specFor(pose).type==='v10'){return [-57.06376,63.11198].flatMap(x=>[-61.65858,61.65858].flatMap(y=>[0,59.11198].map(z=>[x,y,z])));}return [...Array.from({length:5},(_,i)=>mouthRing(i,pose)).flat(),...t3Points(pose,true)];}
-export function fixturePoints(pose){return [...bodyPoints(pose),...t3Points(pose)].map(p=>add(pose.position,rotateLocal(p,pose.rotation)));}
+// Visual lofts of five open mouths into one assumed round outlet.
+// Overlapping surfaces illustrate the merger; not a watertight union or flow model.
+export const MERGE_OUTLET_RADIUS=38.1532575;
+export function mergeRings(i,pose,steps=12,segments=32){
+ const p=localMouth(i,pose),n=p.direction,axis=Math.abs(n[0])<.9?[1,0,0]:[0,1,0],end=[0,0,0];
+ const lead=Math.max(5,Math.min(25,Math.abs(p.position[2])*.55)),a=add(p.position,mul(n,lead)),b=[0,0,Math.max(3,lead*.65)];
+ return Array.from({length:steps+1},(_,k)=>{
+  const t=k/steps,q=1-t,centre=add(add(mul(p.position,q*q*q),mul(a,3*q*q*t)),add(mul(b,3*q*t*t),mul(end,t*t*t)));
+  const normal=unit(add(mul(n,q),[0,0,-t])),u=unit(cross(normal,axis)),v=cross(normal,u),f=t*t*(3-2*t),radius=24.15+(MERGE_OUTLET_RADIUS-24.15)*f;
+  return Array.from({length:segments},(_,j)=>{const angle=j*2*Math.PI/segments;return add(centre,add(mul(u,radius*Math.cos(angle)),mul(v,radius*Math.sin(angle))));});
+ });
+}
+export function bodyPoints(pose){if(specFor(pose).type==='v10'){return [-57.06376,63.11198].flatMap(x=>[-61.65858,61.65858].flatMap(y=>[0,59.11198].map(z=>[x,y,z])));}return Array.from({length:5},(_,i)=>mergeRings(i,pose)).flat(2);}
+export function fixturePoints(pose){return bodyPoints(pose).map(p=>add(pose.position,rotateLocal(p,pose.rotation)));}
 export function collectorDepth(state){const h=state.headPose,n=rotateLocal([0,1,0],h.rotation);return Math.max(...fixturePoints(state.pose).map(p=>dot(sub(p,h.position),n)));}
 export function fixtureWithinEnvelope(state,settings){const h=state.headPose,axes=[[1,0,0],[0,1,0],[0,0,1]].map(v=>rotateLocal(v,h.rotation));return fixturePoints(state.pose).every(p=>{const [x,y,z]=axes.map(a=>dot(sub(p,h.position),a));return y>=-1e-6&&(!settings.maxDepth||y<=settings.maxDepth)&&(!settings.maxWidth||Math.abs(x)<=settings.maxWidth/2)&&(!settings.maxHeight||Math.abs(z)<=settings.maxHeight/2);});}
-// Switching preset preserves the turbo flange mounting-plane centroid and orientation.
-export function withCollectorPreset(pose,type){const old=t3Frame(pose),spec=collectorPreset(type);spec.t3.rotation=[...old.rotation];const next={...pose,collector:spec},now=t3Frame(next);next.position=add(pose.position,rotateLocal(sub(old.position,now.position),pose.rotation));return next;}
+// Default: preserve collector outlet datum, independent of the provisional T3.
+// Legacy callers can explicitly request preservation of the T3 mounting plane.
+export function withCollectorPreset(pose,type,{preserveT3=false}={}){const old=t3Frame(pose),spec=collectorPreset(type);spec.t3.rotation=[...old.rotation];const next={...pose,collector:spec};if(preserveT3){const now=t3Frame(next);next.position=add(pose.position,rotateLocal(sub(old.position,now.position),pose.rotation));}return next;}

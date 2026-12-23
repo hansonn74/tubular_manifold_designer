@@ -39,5 +39,13 @@ Open `manifold.html`, place both fixtures, and choose **Compact fabrication** fo
 ## Phase 3 — Increment 3
 Select a runner, choose **180° return**, **270° loop** or **Required guides**, and edit the loop pose or guides. **Find loop position** seeds a fixed stock-elbow return; **Move loop** and **Rotate loop** allow freehand placement. Adjust loop extension and head stub length, including zero. Global compact search retains these explicit topologies and poses. See [topology notes](docs/phase_03_increment_03.md).
 
-## Phase 3 — Increment 4
+## Phase 3 — Increment 4 (historical; superseded by Increment 5)
 Select V10, V11, V12 or V13 under **Collector design**. The three new prototypes have editable mouth positions and angles, dimensions, and independently positionable T3 flange. **Compare collectors** searches all four presets while preserving the turbo mounting plane; use a successful result or **Load V12 trial** to inspect the tested 239.4 mm complete envelope. **Zero all stubs** is a separate undoable command. Concept bodies are translucent packaging envelopes, not manufacturable collector meshes. See [collector notes](docs/phase_03_increment_04.md).
+
+## Phase 3 — Increment 5
+**Save assembly (.json)** downloads a versioned, editable project snapshot even if none of the five runners fit. **Load assembly** validates the file, restores editable geometry and view, and recomputes routes with the current solver. Undo returns to the previous geometry. The snapshot includes selected candidate indices, fit diagnostics, sampled clearance, recent completed edits/search outcomes, and whether the V10 asset was loaded; the STL itself is not embedded. Previous (stale) fits and imported history are diagnostic evidence in the original file, not reinstated as current valid routes. Keep the original export when submitting a problematic design. See [assembly interchange](docs/phase_03_increment_05.md).
+
+Use **V14 freeform parallel mouths** as a compact starting point, not a prescribed collector. Select a mouth then **Move mouth** / **Rotate mouth** to adjust the connected tube endpoint freehand. Toggle **Show merge** to inspect the provisional five-way loft or position bare mouths. T3 is no longer displayed or included in the packaging screen; collector presets preserve the outlet datum. The loft is only a visual merge preview, not a watertight CAD model or validated flow path.
+
+## Follow-on workstream — exhaust routing and silencer placement
+After the manifold workflow is proven, adapt the reusable routing, component pose, joint and clearance engines for underbody exhaust layout. Support multiple fixed/adjustable fixtures, pipe diameters, stock bends, reducers, Y-pieces, catalysts, valves and silencers with independent orientations, clearance envelopes and modular routing. First target: the Mondeo AWD exhaust and Double-Y/silencer packaging. This is a recorded future workstream, not functionality delivered by Increment 5.
