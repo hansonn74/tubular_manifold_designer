@@ -2,7 +2,7 @@
 // immutable shape reference for every pass, not a new shortest-route target.
 import {buildPieceChain} from './pieces.mjs';
 import {solvePieceClosure} from './piece_closure.mjs';
-import {envelope,compactDefaults,envelopeResidual,reconnectPieces} from './compact.mjs';
+import {envelope,compactDefaults,envelopeResidual,reconnectPieces,inletJoint} from './compact.mjs';
 import {selfClear} from './topology.mjs';
 import {validateRunner} from './fabrication.mjs';
 import {sampleChain,samplesWithTail,clearance,STOCK_SWEEP,OD,dist,source,socket} from './manifold.mjs';
@@ -14,14 +14,14 @@ export function fabricationCost(parts){
  const bends=parts.filter(p=>p.type==='elbow').length,straights=parts.length-bends;
  const trimmed=parts.filter(p=>p.type==='elbow'&&p.sweep<STOCK_SWEEP-.5).length;
  const angled=parts.filter((p,i)=>i>0&&p.mitre>.5).length;
- return {pieces:parts.length,bends,welds:Math.max(0,parts.length-1),cuts:straights*2+trimmed+angled*2,short:parts.filter(p=>p.type==='straight'&&p.length<10).length,mitre:parts.reduce((sum,p)=>sum+(p.mitre??0),0)};
+ return {pieces:parts.length,bends,welds:Math.max(0,parts.length-1),cuts:straights*2+trimmed+angled*2+(parts[0]?.mitre>.5?1:0),short:parts.filter(p=>p.type==='straight'&&p.length<10).length,mitre:parts.reduce((sum,p)=>sum+(p.mitre??0),0)};
 }
 function compare(a,b){
  for(const k of ['pieces','cuts','bends','short'])if(a[k]!==b[k])return a[k]-b[k];
  return Math.abs(a.mitre-b.mitre)>.5?a.mitre-b.mitre:0;
 }
 function proposals(parts){
- const out=[],emit=(p,lock=-1)=>{if(!p.length)return;p[0].mitre=0;p[0].mitreRoll=0;out.push({parts:p,lock});};
+ const out=[],emit=(p,lock=-1)=>{if(!p.length)return;out.push({parts:p,lock});};
  // Replace contiguous windows with fewer stock pieces, retaining approximate sweep and length.
  for(let n=Math.min(5,parts.length);n>=2;n--)for(let j=0;j+n<=parts.length;j++){
   const w=parts.slice(j,j+n), bends=w.filter(p=>p.type==='elbow'), straightLength=w.filter(p=>p.type==='straight').reduce((s,p)=>s+p.length,0);
@@ -60,7 +60,7 @@ export function optimiseRunner(i,state,chains,settings=state.compact??compactDef
  const reference=sampleChain(original,4),originalLength=length(original),baseline=clearance(chains,state),before=fabricationCost(r.pieces);
  let best={pieces:r.pieces,chain:original,cost:before,shape:{max:0,rms:0}};
  function accepted(chain){
-  if(!envelope(chain,state,settings)||!selfClear(chain)||!validateRunner(chain,{maxDeviation:settings.maxDeviation,minStraight:0}).valid)return false;
+  if(!inletJoint(i,state,chain[0],settings).valid||!envelope(chain,state,settings)||!selfClear(chain)||!validateRunner(chain,{maxDeviation:settings.maxDeviation,minStraight:0}).valid)return false;
   if(Math.abs(length(chain)-originalLength)>originalLength*tidyLimits.lengthFraction)return false;
   const error=orderedSplineError(reference,sampleChain(chain,4));
   return error.max<=tidyLimits.maxDeviation&&error.rms<=tidyLimits.rmsDeviation&&preservesClearance(i,state,chains,chain,baseline,settings);
@@ -110,7 +110,7 @@ export function reconnectRouting(i,state,entries,settings=state.compact??compact
  });
  const r=trial.runners[i],original=chains[i];if(!original?.length||r.locked)return null;
  const baseline=clearance(chains,trial),reference=sampleChain(original,4),zone=trial.mergeZone??0;
- const accept=c=>envelope(c,trial,settings)&&selfClear(c)&&validateRunner(c,{maxDeviation:settings.maxDeviation,minStraight:0}).valid&&preservesClearance(i,trial,chains,c,baseline,settings);
+ const accept=c=>inletJoint(i,trial,c[0],settings).valid&&envelope(c,trial,settings)&&selfClear(c)&&validateRunner(c,{maxDeviation:settings.maxDeviation,minStraight:0}).valid&&preservesClearance(i,trial,chains,c,baseline,settings);
  const direct=reconnectPieces(i,trial,r.pieces,-1,settings);
  let result=direct&&accept(direct.chain)?direct:null;
  if(!result){

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {makeState,source,socket,dist,CLR,STOCK_SWEEP,history,stubChain,stubLength} from '../src/geometry/manifold.mjs';
-import {compactRoutes,compactDefaults,v12Trial,reconnectPieces,followMovedFixture} from '../src/geometry/compact.mjs';
+import {compactRoutes,compactDefaults,v12Trial,reconnectPieces,followMovedFixture,inletJoint,envelope} from '../src/geometry/compact.mjs';
 import {buildPieceChain,encodePieces,materialisePieces,detachRunner,newPiece} from '../src/geometry/pieces.mjs';
 import {collectorPreset} from '../src/geometry/collector.mjs';
 import {exportAssembly,parseAssembly} from '../src/geometry/assembly_io.mjs';
@@ -123,4 +123,28 @@ test('moved collector recloses attached green runner, while explicit detached cl
  const closure=reconnectPieces(2,loaded,loaded.runners[2].pieces,0);assert.ok(closure);assert.equal(closure.pieces[0].roll,10);
  near(closure.chain.at(-1).end,socket(r.socket,s.pose).position);
  const h=history(s);delete s.runners[2].collectorDetached;h.record(s);assert.ok(h.undo().runners[2].collectorDetached);assert.equal(h.redo().runners[2].collectorDetached,undefined);
+});
+
+test('head flange accepts full 10 degree cut for either first-piece type at a rotated flange',()=>{
+ for(const type of ['straight','elbow']){
+  const s={...makeState(),compact:{...compactDefaults}},r=s.runners[0];
+  s.headPose={position:[30,40,50],rotation:[15,-20,35]};r.stub=0;r.topology='pieces';
+  r.pieces=[{...newPiece(type),mitre:10,mitreRoll:73,...(type==='elbow'?{roll:40,sweep:35}:{length:50})}];
+  const chain=buildPieceChain(0,s),a=source(0,s),end=chain.at(-1);
+  s.pose.collector.ports[r.socket]={...s.pose.collector.ports[r.socket],endMode:'fixed',anchor:{position:end.end,direction:end.endTangent}};
+  const j=inletJoint(0,s,chain[0]);assert.ok(j.valid);assert.ok(Math.abs(j.deviation-10)<1e-6);assert.ok(Math.abs(j.mitreEach-10)<1e-6);near(j.planeNormal,a.direction);near(chain[0].start,a.position);
+  assert.ok(envelope(chain,s,s.compact));assert.ok(compactRoutes(0,s).length);assert.ok(reconnectPieces(0,s,r.pieces,0));
+  assert.equal(compactRoutes(0,s,{...s.compact,maxDeviation:9}).length,0);assert.equal(reconnectPieces(0,s,r.pieces,0,{...s.compact,maxDeviation:9}),null);
+  const encoded=encodePieces(0,s,chain);assert.ok(Math.abs(encoded[0].mitre-10)<1e-6);near(buildPieceChain(0,s,encoded)[0].end,end.end);
+  const f=Array.from({length:5},()=>({options:[],chain:null,stale:false}));assert.deepEqual(parseAssembly(exportAssembly(s,f)).state.runners[0].pieces,r.pieces);
+ }
+});
+test('head joint remains fixed while reconnect adjusts downstream piece length',()=>{
+ const s={...makeState(),compact:{...compactDefaults}},r=s.runners[0];
+ r.stub=0;r.topology='pieces';r.pieces=[{...newPiece(),length:50,mitre:8,mitreRoll:90},{...newPiece(),length:80}];
+ const final=buildPieceChain(0,s).at(-1);
+ s.pose.collector.ports[r.socket]={...s.pose.collector.ports[r.socket],endMode:'fixed',anchor:{position:final.end,direction:final.endTangent}};
+ r.pieces[0].length=60;
+ const result=reconnectPieces(0,s,r.pieces,0);assert.ok(result);
+ assert.deepEqual(result.pieces[0],r.pieces[0]);assert.ok(Math.abs(result.pieces[1].length-70)<1e-6);near(result.chain.at(-1).end,final.end);
 });

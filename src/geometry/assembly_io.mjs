@@ -1,6 +1,6 @@
 import {MAX_PIECES,materialisePieces,buildPieceChain} from './pieces.mjs';
 // Versioned, data-only assembly interchange. Solver results are evidence, not inputs.
-import {compactDefaults,maxJointDeviation,routeDepth} from './compact.mjs';
+import {compactDefaults,inletJoint,flangeJoint,maxJointDeviation,routeDepth} from './compact.mjs';
 import {COLLECTOR_TYPES,collectorPreset} from './collector.mjs';
 import {clearance,guideError,stubChain,stubLength,OD,CLR,STOCK_SWEEP} from './manifold.mjs';
 import {joint} from './fabrication.mjs';
@@ -70,7 +70,7 @@ function validateView(v){
  return {selected:integer(v.selected,'view.selected',0,4),mouthSelected:integer(v.mouthSelected,'view.mouthSelected',0,4),isolate:bool(v.isolate,'view.isolate'),welds:bool(v.welds,'view.welds'),...(v.showMerge===undefined?{}:{showMerge:bool(v.showMerge,'view.showMerge')}),camera};
 }
 export function fitDiagnostics(state,fits){
- const runners=state.runners.map((r,i)=>{const f=fits[i],chain=f.chain,parts=[...stubChain(i,state),...(chain??(r.collectorDetached?buildPieceChain(i,state):[]))];return {runner:i,socket:r.socket,candidate:r.candidate,candidateCount:f.options.length,...(r.topology==='spline'?{desiredSplineLength:polylineLength(splineSamples(i,state))+stubLength(i,state),splineError:f.options[r.candidate]?.splineError??null}:{}),status:r.collectorDetached?'detached':f.stale?'previous_fit':chain?'fitted':'no_fit',length:chain?parts.reduce((s,p)=>s+p.length,0):null,stubLength:stubLength(i,state),guideError:chain?guideError(chain,r.guides):null,maxJointDeviation:chain?maxJointDeviation(chain):null,depth:chain?routeDepth(chain,state):null,parts:parts.map(({type,start,end,startTangent,endTangent,length,radius,sweep})=>({type,start,end,startTangent,endTangent,length,...(type==='elbow'?{radius,sweep}:{})})),joints:parts.slice(1).map((p,j)=>joint(parts[j],p))};});
+ const runners=state.runners.map((r,i)=>{const f=fits[i],chain=f.chain,parts=[...stubChain(i,state),...(chain??(r.collectorDetached?buildPieceChain(i,state):[]))];return {runner:i,socket:r.socket,candidate:r.candidate,candidateCount:f.options.length,...(r.topology==='spline'?{desiredSplineLength:polylineLength(splineSamples(i,state))+stubLength(i,state),splineError:f.options[r.candidate]?.splineError??null}:{}),status:r.collectorDetached?'detached':f.stale?'previous_fit':chain?'fitted':'no_fit',length:chain?parts.reduce((s,p)=>s+p.length,0):null,stubLength:stubLength(i,state),guideError:chain?guideError(chain,r.guides):null,maxJointDeviation:chain?maxJointDeviation(chain,inletJoint(i,state,chain[0])):null,depth:chain?routeDepth(chain,state):null,parts:parts.map(({type,start,end,startTangent,endTangent,length,radius,sweep})=>({type,start,end,startTangent,endTangent,length,...(type==='elbow'?{radius,sweep}:{})})),headJoint:parts.length?flangeJoint(i,state,parts[0]):null,joints:parts.slice(1).map((p,j)=>joint(parts[j],p))};});
  return {runners,clearance:clearance(fits.map(f=>f.chain),state),fitted:runners.filter(r=>r.status==='fitted').length};
 }
 export function exportAssembly(state,fits,{view,assetLoaded=false,status={},recentAttempts=[]}={}){
