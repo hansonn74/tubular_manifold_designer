@@ -9,7 +9,7 @@ import {sampleChain,samplesWithTail,clearance,STOCK_SWEEP,OD,dist,source,socket}
 import {orderedSplineError} from './spline.mjs';
 const wrap=x=>((x+180)%360+360)%360-180;
 const length=chain=>chain.reduce((sum,p)=>sum+p.length,0);
-export const tidyLimits={maxDeviation:10,rmsDeviation:4,lengthFraction:.03,clearanceTolerance:.5};
+export const tidyLimits={maxDeviation:20,rmsDeviation:9,lengthFraction:.12,clearanceTolerance:.5};
 export function fabricationCost(parts){
  const bends=parts.filter(p=>p.type==='elbow').length,straights=parts.length-bends;
  const trimmed=parts.filter(p=>p.type==='elbow'&&p.sweep<STOCK_SWEEP-.5).length;
@@ -22,6 +22,19 @@ function compare(a,b){
 }
 function proposals(parts){
  const out=[],emit=(p,lock=-1)=>{if(!p.length)return;p[0].mitre=0;p[0].mitreRoll=0;out.push({parts:p,lock});};
+ // Replace contiguous windows with fewer stock pieces, retaining approximate sweep and length.
+ for(let n=Math.min(5,parts.length);n>=2;n--)for(let j=0;j+n<=parts.length;j++){
+  const w=parts.slice(j,j+n), bends=w.filter(p=>p.type==='elbow'), straightLength=w.filter(p=>p.type==='straight').reduce((s,p)=>s+p.length,0);
+  if(!bends.length)continue;
+  const sweep=bends.reduce((s,p)=>s+p.sweep,0), first=bends[0];
+  for(const count of [...new Set([Math.ceil(sweep/STOCK_SWEEP),Math.max(1,Math.ceil(sweep/STOCK_SWEEP)-1)])]){
+   if(count>=n)continue;
+   const arcs=Array.from({length:count},(_,k)=>({...first,sweep:Math.min(STOCK_SWEEP,sweep/count),roll:k?0:(first.roll??0),mitre:k?0:(w[0].mitre??0),mitreRoll:k?0:(w[0].mitreRoll??0)}));
+   const lead={type:'straight',length:Math.max(.1,straightLength),mitre:w[0].mitre??0,mitreRoll:w[0].mitreRoll??0};
+   const variants=[arcs];if(straightLength>1&&count+1<n)variants.push([lead,...arcs],[...arcs,lead]);
+   for(const replacement of variants){const p=structuredClone(parts);p.splice(j,n,...structuredClone(replacement));emit(p);}
+  }
+ }
  for(let j=0;j<parts.length-1;j++){
   const a=parts[j],b=parts[j+1];if(a.type!==b.type)continue;
   if(a.type==='straight'&&a.length+b.length<=2000){const p=structuredClone(parts);p.splice(j,2,{...a,length:a.length+b.length,roll:wrap((a.roll??0)+(b.roll??0))});emit(p);}
@@ -52,12 +65,17 @@ export function optimiseRunner(i,state,chains,settings=state.compact??compactDef
   const error=orderedSplineError(reference,sampleChain(chain,4));
   return error.max<=tidyLimits.maxDeviation&&error.rms<=tidyLimits.rmsDeviation&&preservesClearance(i,state,chains,chain,baseline,settings);
  }
- for(let pass=0;pass<3;pass++){
+ for(let pass=0;pass<6;pass++){
   let improved=null;
-  for(const candidate of proposals(best.pieces)){
+  const candidates=proposals(best.pieces).sort((a,b)=>a.parts.length-b.parts.length);
+  const seen=new Set();let attempts=0;
+  for(const candidate of candidates){
+   const key=JSON.stringify(candidate);if(seen.has(key))continue;seen.add(key);
+   if(improved&&candidate.parts.length>improved.cost.pieces)break;
+   if(attempts++>=80)break;
    const prospective=fabricationCost(candidate.parts);
    if(prospective.pieces>best.cost.pieces)continue;
-   const solved=solvePieceClosure(i,state,candidate.parts,{lockedIndex:candidate.lock,settings,accept:accepted,seeds:2});
+   const solved=solvePieceClosure(i,state,candidate.parts,{lockedIndex:candidate.lock,settings,accept:accepted,seeds:4});
    if(!solved)continue;
    const cost=fabricationCost(solved.pieces),shape=orderedSplineError(reference,sampleChain(solved.chain,4));
    if(compare(cost,best.cost)<0&&(!improved||compare(cost,improved.cost)<0||compare(cost,improved.cost)===0&&shape.rms<improved.shape.rms))improved={...solved,cost,shape};
