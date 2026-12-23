@@ -109,4 +109,4 @@ export async function compareCollectors(state,settings,{progress=()=>{},maxNodes
 
 // Reproducible controlled trial; storing assignments preserves the exact chosen
 // candidates, rather than forcing users to rerun the full comparison.
-export function v12Trial(){const s=makeState([0,270,70]);s.pose.position[1]=190;s.pose=withCollectorPreset(s.pose,'v12',{preserveT3:true});s.compact={...compactDefaults,enabled:true};const mapping=[4,0,1,2,3],candidates=[5,0,0,0,3];s.runners.forEach((r,i)=>Object.assign(r,{stub:0,socket:mapping[i],candidate:candidates[i]}));return s;}
+export function v12Trial(){const s=makeState([0,270,70],[3,2,4,1,0]);s.pose.position[1]=190;s.pose=withCollectorPreset(s.pose,'v12',{preserveT3:true});s.compact={...compactDefaults,enabled:true};const mapping=[4,0,1,2,3],candidates=[5,0,0,0,3];s.runners.forEach((r,i)=>Object.assign(r,{stub:0,socket:mapping[i],candidate:candidates[i]}));return s;}
