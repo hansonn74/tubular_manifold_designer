@@ -120,7 +120,7 @@ $('hose_controls').hidden=!isSpline(r);$('hose_shorten').disabled=$('hose_twist'
 const body=f.chain??(topologyOf(r)==='pieces'?buildPieceChain(selected,state):[]),stub=stubChain(selected,state),parts=[...stub,...body];$('parts').replaceChildren(...parts.map((p,i)=>{const x=document.createElement('div'),j=i;x.className='part'+(j===selectedPiece?' selected':'');x.textContent=(i+1)+'. '+p.type+' · '+p.length.toFixed(1)+' mm'+(p.type==='elbow'?' · '+p.sweep.toFixed(1)+'°':'')+(i?' · mitre '+joint(parts[i-1],p).mitreEach.toFixed(1)+'°/face':'')+(p.type==='straight'&&p.length<10?' · short cut':'');x.onclick=()=>{selectedPiece=j;refreshPieceEditor();drawRoutes();refresh();};return x;}));refreshPieceEditor();
 $('topology').value=topologyOf(r);$('topology').disabled=!!r.collectorDetached;$('piece_keep_ends').checked=!r.collectorDetached&&(r.keepEndsConnected??true);$('piece_keep_ends').disabled=r.locked||!!r.collectorDetached;
  $('piece_disconnect').disabled=r.locked||!!r.collectorDetached||!editableChain().length;
- $('piece_reconnect').disabled=r.locked||!editableChain().length;
+ $('piece_reconnect').disabled=r.locked||!editableChain().length;$('route_tweak').disabled=r.locked||!!worker||!editableChain().length;$('optimise_paths').disabled=!!worker||!state.runners.some((x,i)=>!x.locked&&!x.collectorDetached&&fits[i].chain&&!fits[i].stale);
  $('disconnect_all').disabled=!state.runners.some((x,i)=>!x.locked&&!x.collectorDetached&&(fits[i].chain&&!fits[i].stale||topologyOf(x)==='pieces'&&x.pieces.length));
  $('reconnect_all').disabled=!state.runners.some(x=>x.collectorDetached&&!x.locked);$('guide_tol_label').hidden=topologyOf(r)!=='custom';$('guide_tol').value=r.guideTolerance??10;$('loop_controls').hidden=!hasLoop(r);if(r.loop)$('loop_span').value=r.loop.span;refreshBendClocking(r);for(const id of ['loop_move','loop_rotate','loop_auto','loop_span'])$(id).disabled=r.locked||!hasLoop(r);for(const id of ['loop_move','loop_rotate'])$(id).classList.toggle('active',mode===id);
 for(const [prefix,pose] of [['',state.pose],['head_',state.headPose]])for(const k of ['position','rotation'])pose[k].forEach((v,i)=>{const el=$(prefix+k+i);if(document.activeElement!==el)el.value=k==='rotation'?angleInput(v,-360,360):v.toFixed(1);});
@@ -158,7 +158,7 @@ $('assembly_file').onchange=async()=>{
 };
 function restore(s){selectedPiece=-1;stopSearch('');$('spline_status').textContent='';fits.forEach(f=>Object.assign(f,{options:[],chain:null,poseKey:'',stale:false}));state={...s,compact:s.compact??{...compactDefaults}};transform.detach();mode='guide';collectorPose();guideDisplay();refit([0,1,2,3,4]);}
 let worker=null;
-function stopSearch(message){if(worker&&message)snapshotAttempt(message);worker?.terminate();worker=null;$('compact_assembly').disabled=false;$('compare_collectors').disabled=false;$('cancel_compact').disabled=true;$('compact_status').textContent=message;$('loop_status').textContent=message;$('best_fit').disabled=!isSpline(state.runners[selected])||state.runners[selected].locked;$('edit_spline').disabled=state.runners[selected].locked||!!state.runners[selected].collectorDetached;}
+function stopSearch(message){if(worker&&message){snapshotAttempt(message);for(const id of ['manufacturing_status','piece_status'])if(/^(Tidying|Optimising paths|Closing runner)/.test($(id).textContent))$(id).textContent=message;}worker?.terminate();worker=null;$('compact_assembly').disabled=false;$('optimise_paths').disabled=false;$('route_tweak').disabled=state.runners[selected].locked||!editableChain().length;$('compare_collectors').disabled=false;$('cancel_compact').disabled=true;$('compact_status').textContent=message;$('loop_status').textContent=message;$('best_fit').disabled=!isSpline(state.runners[selected])||state.runners[selected].locked;$('edit_spline').disabled=state.runners[selected].locked||!!state.runners[selected].collectorDetached;}
 function readSettings(){return {enabled:true,maxDeviation:editedNumber($('max_joint').valueAsNumber,state.compact.maxDeviation,v=>angleInput(v,0,10)),clearance:Math.max(0,Math.min(30,Number($('min_clearance').value)||0)),maxDepth:Math.max(0,Math.min(2000,Number($('max_depth').value)||0)),maxWidth:Math.max(0,Math.min(2000,Number($('max_width').value)||0)),maxHeight:Math.max(0,Math.min(2000,Number($('max_height').value)||0))};}
 function startSpline(){
  const r=state.runners[selected];if(r.locked||r.collectorDetached||worker)return;transform.detach();mode='guide';
@@ -209,6 +209,46 @@ for(const id of ['max_joint','min_clearance','max_depth','max_width','max_height
 $('cancel_compact').onclick=()=>{$('spline_status').textContent='Search cancelled; desired spline retained.';stopSearch('Search cancelled. Assembly unchanged.');$('collector_comparison').textContent='Search cancelled; assembly unchanged.';};
 $('compact_assembly').onclick=()=>{if(worker)return;if(state.runners.some(r=>isSpline(r)||topologyOf(r)==='pieces')){$('compact_status').textContent='Fit each spline or edited piece chain individually; compact assembly search is for guide/loop topologies.';return;}const before=JSON.stringify(state),settings=readSettings();$('compact_assembly').disabled=true;$('cancel_compact').disabled=false;$('compact_status').textContent='Searching runner candidates…';worker=new Worker(new URL('./compact_worker.js',import.meta.url),{type:'module'});worker.onerror=()=>stopSearch('Search worker failed; assembly unchanged.');worker.onmessage=({data})=>{if(data.type==='progress'){$('compact_status').textContent=data.done<5?'Runner candidates '+data.done+'/5':'Checking compatible socket assignments…';return;}if(data.type==='error'){stopSearch(data.message);return;}const result=data.result;if(JSON.stringify(state)!==before||dragging){stopSearch('Assembly edited during search; result discarded.');return;}if(!result.ok){stopSearch(result.reason+'; previous assembly retained.');return;}state.compact=settings;result.assignments.forEach((a,i)=>Object.assign(state.runners[i],a));guideDisplay();refit([0,1,2,3,4]);record();stopSearch('Compatible candidate found: '+result.depth.toFixed(1)+' mm runner depth; '+result.nodes+' search nodes.');};worker.postMessage({state,settings});};
 function editableChain(){const r=state.runners[selected];return (fits[selected].stale?null:fits[selected].chain)??(topologyOf(r)==='pieces'?buildPieceChain(selected,state):[]);}
+// Optimisation works on the complete currently fitted chain, including any
+// automatically generated connector, rather than re-generating the routes.
+function manufacturingEntries(includeOpen=false){
+ return state.runners.map((r,i)=>{
+  const f=fits[i],body=f.stale?null:f.chain;
+  if(body?.length&&!r.collectorDetached)return materialisePieces(i,state,body);
+  if(includeOpen&&topologyOf(r)==='pieces'&&r.pieces.length)return materialisePieces(i,state);
+  return null;
+ });
+}
+function startManufacturing(action){
+ if(worker||dragging)return;const index=selected,isTidy=action==='tidy',status=$(isTidy?'manufacturing_status':'piece_status'),before=JSON.stringify(state);
+ let entries;try{entries=manufacturingEntries(!isTidy);}catch(e){status.textContent='Cannot adopt current geometry: '+e.message;return;}
+ if(!isTidy&&(!entries[index]?.length||state.runners[index].locked))return;
+ if(isTidy&&!entries.some((p,i)=>p?.length&&!state.runners[i].locked))return;
+ transform.detach();mode='guide';$('compact_assembly').disabled=$('optimise_paths').disabled=$('route_tweak').disabled=$('compare_collectors').disabled=true;$('cancel_compact').disabled=false;
+ status.textContent=isTidy?'Tidying fitted routes without changing their shape…':'Closing runner while allowing routing tweaks and checking nearby tubes…';
+ worker=new Worker(new URL('./compact_worker.js',import.meta.url),{type:'module'});
+ worker.onerror=()=>{stopSearch('');status.textContent='Manufacturing search failed. Original assembly retained.';};
+ worker.onmessage=({data})=>{
+  if(data.type==='tidy_progress'){status.textContent='Optimising paths '+data.done+'/'+data.total+'…';return;}
+  if(data.type==='error'){stopSearch('');status.textContent=data.message;return;}
+  if(data.type!==(isTidy?'tidy_result':'reconnect_route_result'))return;
+  if(JSON.stringify(state)!==before||dragging){stopSearch('');status.textContent='Assembly changed during search; result discarded.';return;}
+  const changes=isTidy?data.changes:data.result?[{i:index,pieces:data.result.pieces}]:[];
+  stopSearch('');
+  if(!changes.length){refresh();status.textContent=isTidy?'No manufacturing improvement within shape and clearance limits. Existing paths retained.':'No clearance-aware connection found. Original route retained.';return;}
+  for(const c of changes){const r=state.runners[c.i];r.stub=0;r.pieces=c.pieces;r.topology='pieces';delete r.collectorDetached;r.splineFitted=false;r.candidate=0;}
+  selectedPiece=-1;guideDisplay();refit(changes.map(c=>c.i),true);record();
+  if(isTidy){
+   const removed=changes.reduce((n,c)=>n+c.before.pieces-c.after.pieces,0),cutsBefore=changes.reduce((n,c)=>n+c.before.cuts,0),cutsAfter=changes.reduce((n,c)=>n+c.after.cuts,0),max=Math.max(...changes.map(c=>c.shape.max));
+   status.textContent=changes.length+' runner(s) improved · '+removed+' fewer pieces / welds · estimated cuts '+cutsBefore+' → '+cutsAfter+' · max path change '+max.toFixed(1)+' mm.';
+  }else{
+   const r=data.result;status.textContent='Runner '+(index+1)+' reconnected · maximum path change '+r.shape.max.toFixed(1)+' mm'+(Number.isFinite(r.minClearance)&&r.minClearance<0?' · existing overlap remains ('+r.minClearance.toFixed(1)+' mm).':'.');
+  }
+ };
+ worker.postMessage({action,index,state,entries,settings:state.compact});
+}
+$('optimise_paths').onclick=()=>startManufacturing('tidy');
+$('route_tweak').onclick=()=>startManufacturing('reconnect_route');
 function selectedSpec(){
  if(selectedPiece<0)return null;
  try{return adoptPieces()[selectedPiece]??null;}catch{return null;}

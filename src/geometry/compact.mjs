@@ -41,8 +41,23 @@ export function envelope(chain,state,settings){const pose=state.headPose,normal=
 export function placeLoop(i,state,settings=state.compact??compactDefaults){return autoPlaceLoop(i,state,settings,fitCompactRoute,routeDepth,envelope);}
 // Both fixture ends are fixed. Preserve the selected piece exactly and solve
 // the remaining explicit stock dimensions instead of appending a connector.
+// Penalise envelope incursions *during* the inverse-kinematics solve,
+// rather than finding an endpoint closure and rejecting it afterwards.
+export function envelopeResidual(chain,state,settings){
+ const pose=state.headPose,normal=rotate([0,1,0],pose.rotation),across=rotate([1,0,0],pose.rotation),up=rotate([0,0,1],pose.rotation);
+ return chain.map(g=>{
+  let worst=0;const n=24;
+  for(let j=0;j<=n;j++){const f=j/n,p=sub(g.type==='elbow'?g.point(f):add(g.start,sub(g.end,g.start),f),pose.position),t=tangentAt(g,f),y=dot(p,normal),axialRadius=OD/2*Math.sqrt(Math.max(0,1-dot(t,normal)**2));
+   worst=Math.max(worst,axialRadius-y,settings.maxDepth?y+OD/2-settings.maxDepth:0,settings.maxWidth?Math.abs(dot(p,across))+OD/2-settings.maxWidth/2:0,settings.maxHeight?Math.abs(dot(p,up))+OD/2-settings.maxHeight/2:0);
+  }
+  return worst*2;
+ });
+}
 export function reconnectPieces(i,state,pieces,lockedIndex=-1,settings=state.compact??compactDefaults){
- return solvePieceClosure(i,state,pieces,{lockedIndex,settings,accept:chain=>angle(chain[0].startTangent,source(i,state).direction)<1e-6&&envelope(chain,state,settings)&&selfClear([...stubChain(i,state),...chain])&&validateRunner(chain,{maxDeviation:settings.maxDeviation,minStraight:0}).valid});
+ const accept=chain=>angle(chain[0].startTangent,source(i,state).direction)<1e-6&&envelope(chain,state,settings)&&selfClear([...stubChain(i,state),...chain])&&validateRunner(chain,{maxDeviation:settings.maxDeviation,minStraight:0}).valid;
+ const direct=solvePieceClosure(i,state,pieces,{lockedIndex,settings,accept});
+ if(direct||!pieces.length||envelope(buildPieceChain(i,state,pieces),state,settings))return direct;
+ return solvePieceClosure(i,state,pieces,{lockedIndex,settings,accept,penalty:chain=>envelopeResidual(chain,state,settings),seeds:8});
 }
 // A moved fixture can reclose an attached piece chain. An intentionally
 // detached runner must never be altered by movement of the collector.

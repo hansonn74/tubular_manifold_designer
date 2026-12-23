@@ -13,13 +13,13 @@ function solveLinear(matrix,rhs){
  }
  return a.map(r=>r[n]);
 }
-export function solvePieceClosure(i,state,pieces,{lockedIndex=-1,settings=state.compact,accept=()=>true}={}){
+export function solvePieceClosure(i,state,pieces,{lockedIndex=-1,settings=state.compact,accept=()=>true,penalty=null,seeds=4}={}){
  if(!pieces.length)return null;
  const target=socket(state.runners[i].socket,state.pose),base=structuredClone(pieces);
  const maxMitre=settings?.maxDeviation??10;
  function residual(spec){
   const chain=buildPieceChain(i,state,spec),end=chain.at(-1);
-  return {chain,r:[...end.end.map((v,k)=>v-target.position[k]),...end.endTangent.map((v,k)=>(v-target.direction[k])*CLR)]};
+  return {chain,r:[...end.end.map((v,k)=>v-target.position[k]),...end.endTangent.map((v,k)=>(v-target.direction[k])*CLR),...(penalty?penalty(chain):[])]};
  }
  function attempt(useMitres,seed=0){
   const vars=[];
@@ -57,7 +57,7 @@ export function solvePieceClosure(i,state,pieces,{lockedIndex=-1,settings=state.
  }
  // Prefer local adjustment of lengths, sweeps and clocking while retaining
  // original weld mitres. Only allow mitres to move if necessary.
- for(const mitres of [false,true])for(const seed of [0,1,2,3]){
+ for(const mitres of [false,true])for(let seed=0;seed<seeds;seed++){
   const r=attempt(mitres,seed);if(r)return {...r,gap:dist(r.chain.at(-1).end,target.position)};
  }
  return null;
