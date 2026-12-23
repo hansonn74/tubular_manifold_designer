@@ -34,6 +34,7 @@ export function validateState(v){
   for(let j=1;j<r.splineSegments.length;j++)if(Math.hypot(...r.splineSegments[j][0].map((v,k)=>v-r.splineSegments[j-1][3][k]))>1e-6)fail(q+'.splineSegments disconnected');
  }
  if(x.splineFitted!==undefined)r.splineFitted=bool(x.splineFitted,q+'.splineFitted');
+ if(x.keepEndsConnected!==undefined)r.keepEndsConnected=bool(x.keepEndsConnected,q+'.keepEndsConnected');
  if(x.stub!==undefined)r.stub=num(x.stub,q+'.stub',0,100);
  if(x.topology!==undefined){if(!['direct','u_turn','loop','custom','spline','pieces'].includes(x.topology))fail(q+'.topology');r.topology=x.topology;}
  if(x.loop!==undefined&&x.loop!==null){
@@ -71,7 +72,7 @@ export function fitDiagnostics(state,fits){
  return {runners,clearance:clearance(fits.map(f=>f.chain),state),fitted:runners.filter(r=>r.status==='fitted').length};
 }
 export function exportAssembly(state,fits,{view,assetLoaded=false,status={},recentAttempts=[]}={}){
- return JSON.stringify({format:ASSEMBLY_FORMAT,version:ASSEMBLY_VERSION,exportedAt:new Date().toISOString(),solverRevision:'phase_03_increment_12',units:{length:'mm',angle:'degrees'},tube:{od:OD,clr:CLR,stockSweep:STOCK_SWEEP},state:validateState(state),...(view?{view:validateView(view)}:{}),assets:{v10CollectorLoaded:assetLoaded},diagnostics:{...fitDiagnostics(state,fits),status},recentAttempts:recentAttempts.slice(-20)},null,2);
+ return JSON.stringify({format:ASSEMBLY_FORMAT,version:ASSEMBLY_VERSION,exportedAt:new Date().toISOString(),solverRevision:'phase_03_increment_13',units:{length:'mm',angle:'degrees'},tube:{od:OD,clr:CLR,stockSweep:STOCK_SWEEP},state:validateState(state),...(view?{view:validateView(view)}:{}),assets:{v10CollectorLoaded:assetLoaded},diagnostics:{...fitDiagnostics(state,fits),status},recentAttempts:recentAttempts.slice(-20)},null,2);
 }
 export function parseAssembly(text){
  if(typeof text!=='string'||text.length>MAX_FILE_BYTES)throw Error('Assembly file too large');

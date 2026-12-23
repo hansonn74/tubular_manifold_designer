@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {makeState,source,socket,dist,CLR,STOCK_SWEEP,history} from '../src/geometry/manifold.mjs';
-import {compactRoutes,compactDefaults,v12Trial} from '../src/geometry/compact.mjs';
+import {compactRoutes,compactDefaults,v12Trial,reconnectPieces} from '../src/geometry/compact.mjs';
 import {buildPieceChain,encodePieces,newPiece} from '../src/geometry/pieces.mjs';
 import {collectorPreset} from '../src/geometry/collector.mjs';
 import {exportAssembly,parseAssembly} from '../src/geometry/assembly_io.mjs';
@@ -27,4 +27,32 @@ test('piece chain save/load and undo preserve exact edit specifications; unsuppo
  const f=Array.from({length:5},()=>({options:[],chain:null,stale:false})),loaded=parseAssembly(exportAssembly(s,f)).state;
  assert.deepEqual(loaded,s);assert.equal(h.undo().runners[0].topology,undefined);assert.deepEqual(h.redo(),s);
  r.pieces[1].sweep=90;assert.throws(()=>exportAssembly(s,f),/sweep/);
+});
+
+test('connected editing keeps selected length exact and closes at both fixtures',()=>{
+ const s=makeState(),r=s.runners[0],a=source(0,s);
+ s.pose.collector=collectorPreset('v14');s.pose.collector.ports[r.socket]={position:[0,0,0],tilt:90,azimuth:90};s.pose.position=[a.position[0],a.position[1]+120,a.position[2]];
+ r.topology='pieces';r.pieces=[{...newPiece(),length:60},{...newPiece(),length:70}];
+ const before=structuredClone(s),sol=reconnectPieces(0,s,r.pieces,0,compactDefaults);assert.ok(sol);
+ assert.deepEqual(sol.pieces[0],r.pieces[0]);assert.ok(Math.abs(sol.pieces[1].length-60)<1e-6);
+ near(sol.chain[0].start,a.position);near(sol.chain.at(-1).end,s.pose.position);near(sol.chain.at(-1).endTangent,socket(r.socket,s.pose).direction);
+ assert.deepEqual(s,before);assert.equal(reconnectPieces(0,s,[r.pieces[0]],0,compactDefaults),null);
+});
+test('green runner regression: close supplied open chain without changing selected bend or adding pieces',()=>{
+ const s=makeState();s.pose.position=[50.367139801453135, 112.9424019523824, -21.236648039288];s.pose.rotation=[0,0,25];s.pose.collector=collectorPreset('v15');
+ s.compact={...compactDefaults,enabled:true};const r=s.runners[2];r.socket=1;r.topology='pieces';r.pieces=[{"type":"straight","mitre":0,"mitreRoll":0,"length":28.1},{"type":"elbow","mitre":5,"mitreRoll":-180,"sweep":47.480769065945225,"roll":-134},{"type":"straight","mitre":4.999999999999987,"mitreRoll":-5.245836029234752e-14,"length":83.98503168675646},{"type":"elbow","mitre":5.000000000000004,"mitreRoll":18.579481959537624,"sweep":76.02941961265796,"roll":86},{"type":"elbow","mitre":0,"mitreRoll":0,"sweep":76.02941961265796,"roll":17},{"type":"elbow","mitre":4.999999999999098,"mitreRoll":15.099131121736479,"sweep":49,"roll":9},{"type":"straight","mitre":4.999999999999997,"mitreRoll":1.7105987051852486e-14,"length":67.57001962283472}];
+ const target=socket(r.socket,s.pose),original=buildPieceChain(2,s);
+ assert.ok(Math.abs(dist(original.at(-1).end,target.position)-23.141)<.01);
+ for(const lockedIndex of [5,-1,0,6]){
+  const sol=reconnectPieces(2,s,r.pieces,lockedIndex);assert.ok(sol);assert.equal(sol.pieces.length,r.pieces.length);
+  if(lockedIndex>=0)assert.deepEqual(sol.pieces[lockedIndex],r.pieces[lockedIndex]);
+  near(sol.chain[0].start,source(2,s).position);near(sol.chain.at(-1).end,target.position);near(sol.chain.at(-1).endTangent,target.direction);
+  const trial=structuredClone(s);trial.runners[2].pieces=sol.pieces;const opts=compactRoutes(2,trial);assert.equal(opts[0].chain.length,r.pieces.length);
+ }
+});
+test('keep ends preference survives assembly interchange, older files remain compatible',()=>{
+ const s={...makeState(),compact:{...compactDefaults}},f=Array.from({length:5},()=>({options:[],chain:null,stale:false}));
+ s.runners[0].keepEndsConnected=false;s.runners[1].keepEndsConnected=true;
+ const result=parseAssembly(exportAssembly(s,f)).state;assert.deepEqual(result,s);
+ s.runners[0].keepEndsConnected='false';assert.throws(()=>exportAssembly(s,f),/keepEndsConnected/);
 });

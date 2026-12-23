@@ -4,7 +4,7 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {TransformControls} from 'three/addons/controls/TransformControls.js';
 import {STLLoader} from 'three/addons/loaders/STLLoader.js';
 import {OD,CLR,STOCK_SWEEP,STUB,stubLength,stubChain,HEAD,T3,source,socket,routePoints,fitRunner,clearance,guideError,add,rotate,makeState,changeSocket,history,dist} from './geometry/manifold.mjs';
-import {compactDefaults,compactRoutes,bestSplineRoutes,maxJointDeviation,routeDepth,v12Trial} from './geometry/compact.mjs';
+import {compactDefaults,compactRoutes,reconnectPieces,bestSplineRoutes,maxJointDeviation,routeDepth,v12Trial} from './geometry/compact.mjs';
 import {topologyOf,hasLoop,loopTemplate,loopSeed} from './geometry/topology.mjs';
 import {collectorPreset,specFor,localMouth,mouthClearance,mouthSpan,resizeMouths,radialInclination,commonRadialInclination,t3Frame,mergeRings,MERGE_OUTLET_RADIUS,collectorDepth,fixtureWithinEnvelope,withCollectorPreset,endMode,setEndMode,moveEndWorld,effectivePort} from './geometry/collector.mjs';
 import {joint,straight,elbow} from './geometry/fabrication.mjs';
@@ -186,6 +186,8 @@ function refreshPieceEditor(){
  if(spec){$('piece_type').value=spec.type;$('piece_length').value=spec.length??40;$('piece_sweep').value=spec.sweep??STOCK_SWEEP;$('piece_roll').value=spec.roll??0;$('piece_mitre').value=spec.mitre??0;$('piece_mitre_roll').value=spec.mitreRoll??0;}
  pieceFields();$('piece_apply').disabled=$('piece_delete').disabled=!spec||r.locked;$('piece_before').disabled=$('piece_after').disabled=r.locked;
  $('piece_mitre').disabled=$('piece_mitre_roll').disabled=r.locked||selectedPiece<=0;
+ $('piece_keep_ends').checked=r.keepEndsConnected??true;$('piece_keep_ends').disabled=r.locked;
+ $('piece_reconnect').disabled=r.locked||!editableChain().length;
 }
 function adoptPieces(){
  const r=state.runners[selected],chain=editableChain();
@@ -205,17 +207,24 @@ function formPiece(){
 function editPiece(action){
  const r=state.runners[selected];if(r.locked)return;
  try{
-  const parts=adoptPieces(),j=selectedPiece,spec=formPiece();
+  let parts=adoptPieces(),nextSelected=selectedPiece;const j=selectedPiece,spec=formPiece();
   if(action==='apply'){if(j<0||j>=parts.length)return;parts[j]=spec;}
-  else if(action==='delete'){if(j<0||j>=parts.length)return;parts.splice(j,1);selectedPiece=Math.min(j,parts.length-1);}
-  else {if(parts.length>=MAX_PIECES)throw Error('Maximum '+MAX_PIECES+' editable pieces');const at=j<0?parts.length:j+(action==='after'?1:0);parts.splice(at,0,spec);selectedPiece=at;}
+  else if(action==='delete'){if(j<0||j>=parts.length)return;parts.splice(j,1);nextSelected=Math.min(j,parts.length-1);}
+  else if(action!=='reconnect'){if(parts.length>=MAX_PIECES)throw Error('Maximum '+MAX_PIECES+' editable pieces');const at=j<0?parts.length:j+(action==='after'?1:0);parts.splice(at,0,spec);nextSelected=at;}
   if(parts.length){parts[0].mitre=0;parts[0].mitreRoll=0;}
-  stopSearch('');transform.detach();mode='guide';r.pieces=parts;r.topology='pieces';r.splineFitted=false;r.candidate=0;guideDisplay();refit([selected],true);record();
-  $('piece_status').textContent=fits[selected].chain?'Edited stock pieces retained; collector connection fitted.':'Open runner: edited pieces retained; dashed line shows unresolved collector connection.';
+  const connected=action==='reconnect'||(r.keepEndsConnected??true);
+  if(connected){
+   const solution=reconnectPieces(selected,state,parts,action==='delete'?-1:nextSelected,state.compact);
+   if(!solution){$('piece_status').textContent='No connected solution found. Original geometry retained. Uncheck Keep both ends connected to allow an open edit.';return;}
+   parts=solution.pieces;
+  }
+  stopSearch('');transform.detach();mode='guide';selectedPiece=nextSelected;r.pieces=parts;r.topology='pieces';r.splineFitted=false;r.candidate=0;guideDisplay();refit([selected],true);record();
+  $('piece_status').textContent=connected?'Both ends connected. Other pieces adjusted; check assembly clearance.':fits[selected].chain?'Edited stock pieces retained; collector connection fitted.':'Open runner: edited pieces retained; dashed line shows unresolved collector connection.';
  }catch(e){$('piece_status').textContent=e.message;}
 }
 $('piece_type').onchange=pieceFields;
-for(const [id,action] of [['piece_apply','apply'],['piece_before','before'],['piece_after','after'],['piece_delete','delete']])$(id).onclick=()=>editPiece(action);
+$('piece_keep_ends').onchange=()=>{const r=state.runners[selected];if(r.locked)return;r.keepEndsConnected=$('piece_keep_ends').checked;record();};
+for(const [id,action] of [['piece_apply','apply'],['piece_before','before'],['piece_after','after'],['piece_delete','delete'],['piece_reconnect','reconnect']])$(id).onclick=()=>editPiece(action);
 function selectLoop(m){if(!hasLoop(state.runners[selected])||state.runners[selected].locked)return;mode=m;guideDisplay();transform.setMode(m==='loop_rotate'?'rotate':'translate');transform.attach(loopGhost);refresh();$('hint').textContent='Drag or rotate the orange return bend; its shape is preserved.';}
 for(const id of ['loop_move','loop_rotate'])$(id).onclick=()=>selectLoop(id);
 $('topology').onchange=()=>{selectedPiece=-1;if($('topology').value==='pieces'){enterPieceMode();return;}if($('topology').value==='spline'){startSpline();return;}stopSearch('');const r=state.runners[selected];delete r.splineFitted;delete r.splineSegments;r.topology=$('topology').value;r.candidate=0;if(hasLoop(r))r.loop=loopSeed(selected,state,r.topology,0,r.topology==='loop'?35:0,0,1,true);transform.detach();mode='guide';guideDisplay();refit([selected],true);record();if(hasLoop(r)&&!r.locked&&!fits[selected].chain)$('loop_auto').click();};

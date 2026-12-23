@@ -1,3 +1,4 @@
+import {solvePieceClosure} from './piece_closure.mjs';
 import {buildPieceChain} from './pieces.mjs';
 // Exact fixed-radius arc centres and bounded assembly search. No CAD dependencies.
 import {straight,elbow,validateRunner,joint} from './fabrication.mjs';
@@ -38,8 +39,12 @@ export function routeDepth(chain,state){const pose=state.headPose,normal=rotate(
 function tangentAt(g,f){if(g.type==='straight')return g.startTangent;const a=rad(g.sweep),s=Math.sin(a);if(Math.abs(s)<1e-7)return unit(add(mul(g.startTangent,1-f),g.endTangent,f));const n=mul(add(g.endTangent,g.startTangent,-Math.cos(a)),1/s);return unit(add(mul(g.startTangent,Math.cos(a*f)),n,Math.sin(a*f)));}
 export function envelope(chain,state,settings){const pose=state.headPose,normal=rotate([0,1,0],pose.rotation),across=rotate([1,0,0],pose.rotation),up=rotate([0,0,1],pose.rotation);for(const g of chain){const n=Math.max(1,Math.ceil(g.length/4));for(let j=0;j<=n;j++){const f=j/n,p=sub(g.type==='elbow'?g.point(f):add(g.start,sub(g.end,g.start),f),pose.position),t=tangentAt(g,f),y=dot(p,normal),axialRadius=OD/2*Math.sqrt(Math.max(0,1-dot(t,normal)**2));if(y-axialRadius<-.05||settings.maxDepth&&y+OD/2>settings.maxDepth||settings.maxWidth&&Math.abs(dot(p,across))+OD/2>settings.maxWidth/2||settings.maxHeight&&Math.abs(dot(p,up))+OD/2>settings.maxHeight/2)return false;}}return true;}
 export function placeLoop(i,state,settings=state.compact??compactDefaults){return autoPlaceLoop(i,state,settings,fitCompactRoute,routeDepth,envelope);}
-// Preserve every explicitly edited part. Only the connector AFTER those
-// parts may be searched; a failed closure is shown as an open assembly.
+// Both fixture ends are fixed. Preserve the selected piece exactly and solve
+// the remaining explicit stock dimensions instead of appending a connector.
+export function reconnectPieces(i,state,pieces,lockedIndex=-1,settings=state.compact??compactDefaults){
+ return solvePieceClosure(i,state,pieces,{lockedIndex,settings,accept:chain=>angle(chain[0].startTangent,source(i,state).direction)<1e-6&&envelope(chain,state,settings)&&selfClear([...stubChain(i,state),...chain])&&validateRunner(chain,{maxDeviation:settings.maxDeviation,minStraight:0}).valid});
+}
+// Open editing preserves explicit pieces; only a downstream connector is searched.
 export function pieceRoutes(i,state,settings,limit=16){
  const body=buildPieceChain(i,state),a=source(i,state),b=socket(state.runners[i].socket,state.pose);
  if(body.length&&(angle(body[0].startTangent,a.direction)>1e-6||!envelope(body,state,settings)||!selfClear([...stubChain(i,state),...body])||!validateRunner(body,{maxDeviation:settings.maxDeviation,minStraight:0}).valid))return [];
