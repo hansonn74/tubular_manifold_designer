@@ -1,4 +1,4 @@
-import {MAX_PIECES,materialisePieces} from './pieces.mjs';
+import {MAX_PIECES,materialisePieces,buildPieceChain} from './pieces.mjs';
 // Versioned, data-only assembly interchange. Solver results are evidence, not inputs.
 import {compactDefaults,maxJointDeviation,routeDepth} from './compact.mjs';
 import {COLLECTOR_TYPES,collectorPreset} from './collector.mjs';
@@ -34,6 +34,7 @@ export function validateState(v){
   for(let j=1;j<r.splineSegments.length;j++)if(Math.hypot(...r.splineSegments[j][0].map((v,k)=>v-r.splineSegments[j-1][3][k]))>1e-6)fail(q+'.splineSegments disconnected');
  }
  if(x.splineFitted!==undefined)r.splineFitted=bool(x.splineFitted,q+'.splineFitted');
+ if(x.collectorDetached!==undefined)r.collectorDetached=bool(x.collectorDetached,q+'.collectorDetached');
  if(x.keepEndsConnected!==undefined)r.keepEndsConnected=bool(x.keepEndsConnected,q+'.keepEndsConnected');
  if(x.stub!==undefined)r.stub=num(x.stub,q+'.stub',0,100);
  if(x.topology!==undefined){if(!['direct','u_turn','loop','custom','spline','pieces'].includes(x.topology))fail(q+'.topology');r.topology=x.topology;}
@@ -49,11 +50,12 @@ export function validateState(v){
   if(!Array.isArray(x.pieces)||x.pieces.length>MAX_PIECES)fail(q+'.pieces');
   r.pieces=x.pieces.map((x,j)=>{const p=q+'.pieces.'+j;object(x,p);if(!['straight','elbow'].includes(x.type))fail(p+'.type');
    const spec={type:x.type,mitre:num(x.mitre,p+'.mitre',0,10),mitreRoll:num(x.mitreRoll,p+'.mitreRoll',-180,180)};
-   if(x.type==='straight')spec.length=num(x.length,p+'.length',.000001,2000);
+   if(x.type==='straight'){spec.length=num(x.length,p+'.length',.000001,2000);if(x.roll!==undefined)spec.roll=num(x.roll,p+'.roll',-180,180);}
    else{spec.sweep=num(x.sweep,p+'.sweep',.000001,STOCK_SWEEP);spec.roll=num(x.roll,p+'.roll',-180,180);}
    return spec;
   });
  }
+ if(r.collectorDetached&&r.topology!=='pieces')fail(q+'.collectorDetached requires pieces');
  if(r.topology==='pieces'&&!r.pieces)fail(q+'.pieces required');
  if(x.guideTolerance!==undefined)r.guideTolerance=num(x.guideTolerance,q+'.guideTolerance',1,50);
  return r;});
@@ -68,11 +70,11 @@ function validateView(v){
  return {selected:integer(v.selected,'view.selected',0,4),mouthSelected:integer(v.mouthSelected,'view.mouthSelected',0,4),isolate:bool(v.isolate,'view.isolate'),welds:bool(v.welds,'view.welds'),...(v.showMerge===undefined?{}:{showMerge:bool(v.showMerge,'view.showMerge')}),camera};
 }
 export function fitDiagnostics(state,fits){
- const runners=state.runners.map((r,i)=>{const f=fits[i],chain=f.chain,parts=[...stubChain(i,state),...(chain??[])];return {runner:i,socket:r.socket,candidate:r.candidate,candidateCount:f.options.length,...(r.topology==='spline'?{desiredSplineLength:polylineLength(splineSamples(i,state))+stubLength(i,state),splineError:f.options[r.candidate]?.splineError??null}:{}),status:f.stale?'previous_fit':chain?'fitted':'no_fit',length:chain?parts.reduce((s,p)=>s+p.length,0):null,stubLength:stubLength(i,state),guideError:chain?guideError(chain,r.guides):null,maxJointDeviation:chain?maxJointDeviation(chain):null,depth:chain?routeDepth(chain,state):null,parts:parts.map(({type,start,end,startTangent,endTangent,length,radius,sweep})=>({type,start,end,startTangent,endTangent,length,...(type==='elbow'?{radius,sweep}:{})})),joints:parts.slice(1).map((p,j)=>joint(parts[j],p))};});
+ const runners=state.runners.map((r,i)=>{const f=fits[i],chain=f.chain,parts=[...stubChain(i,state),...(chain??(r.collectorDetached?buildPieceChain(i,state):[]))];return {runner:i,socket:r.socket,candidate:r.candidate,candidateCount:f.options.length,...(r.topology==='spline'?{desiredSplineLength:polylineLength(splineSamples(i,state))+stubLength(i,state),splineError:f.options[r.candidate]?.splineError??null}:{}),status:r.collectorDetached?'detached':f.stale?'previous_fit':chain?'fitted':'no_fit',length:chain?parts.reduce((s,p)=>s+p.length,0):null,stubLength:stubLength(i,state),guideError:chain?guideError(chain,r.guides):null,maxJointDeviation:chain?maxJointDeviation(chain):null,depth:chain?routeDepth(chain,state):null,parts:parts.map(({type,start,end,startTangent,endTangent,length,radius,sweep})=>({type,start,end,startTangent,endTangent,length,...(type==='elbow'?{radius,sweep}:{})})),joints:parts.slice(1).map((p,j)=>joint(parts[j],p))};});
  return {runners,clearance:clearance(fits.map(f=>f.chain),state),fitted:runners.filter(r=>r.status==='fitted').length};
 }
 export function exportAssembly(state,fits,{view,assetLoaded=false,status={},recentAttempts=[]}={}){
- return JSON.stringify({format:ASSEMBLY_FORMAT,version:ASSEMBLY_VERSION,exportedAt:new Date().toISOString(),solverRevision:'phase_03_increment_14',units:{length:'mm',angle:'degrees'},tube:{od:OD,clr:CLR,stockSweep:STOCK_SWEEP},state:validateState(state),...(view?{view:validateView(view)}:{}),assets:{v10CollectorLoaded:assetLoaded},diagnostics:{...fitDiagnostics(state,fits),status},recentAttempts:recentAttempts.slice(-20)},null,2);
+ return JSON.stringify({format:ASSEMBLY_FORMAT,version:ASSEMBLY_VERSION,exportedAt:new Date().toISOString(),solverRevision:'phase_03_increment_15',units:{length:'mm',angle:'degrees'},tube:{od:OD,clr:CLR,stockSweep:STOCK_SWEEP},state:validateState(state),...(view?{view:validateView(view)}:{}),assets:{v10CollectorLoaded:assetLoaded},diagnostics:{...fitDiagnostics(state,fits),status},recentAttempts:recentAttempts.slice(-20)},null,2);
 }
 export function parseAssembly(text){
  if(typeof text!=='string'||text.length>MAX_FILE_BYTES)throw Error('Assembly file too large');
@@ -82,7 +84,7 @@ export function parseAssembly(text){
  const state=validateState(data.state);
  // Legacy explicit runners start after a separate inlet lead. Preserve
  // every weld and pose by folding that lead into the piece list on load.
- if(data.solverRevision!=='phase_03_increment_14')state.runners.forEach((r,i)=>{
+ if(!['phase_03_increment_14','phase_03_increment_15'].includes(data.solverRevision))state.runners.forEach((r,i)=>{
   if(r.topology==='pieces'&&stubLength(i,state)>1e-7){r.pieces=materialisePieces(i,state);r.stub=0;r.candidate=0;}
  });
  return {state,view:validateView(data.view)};

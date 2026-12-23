@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {makeState,source,socket,dist,CLR,STOCK_SWEEP,history,stubChain,stubLength} from '../src/geometry/manifold.mjs';
-import {compactRoutes,compactDefaults,v12Trial,reconnectPieces} from '../src/geometry/compact.mjs';
-import {buildPieceChain,encodePieces,materialisePieces,newPiece} from '../src/geometry/pieces.mjs';
+import {compactRoutes,compactDefaults,v12Trial,reconnectPieces,followMovedFixture} from '../src/geometry/compact.mjs';
+import {buildPieceChain,encodePieces,materialisePieces,detachRunner,newPiece} from '../src/geometry/pieces.mjs';
 import {collectorPreset} from '../src/geometry/collector.mjs';
 import {exportAssembly,parseAssembly} from '../src/geometry/assembly_io.mjs';
 const near=(a,b)=>assert.ok(dist(a,b)<1e-5);
@@ -87,4 +87,40 @@ test('adopting an automatic route includes its first straight, with no duplicate
  const r=s.runners[0];r.stub=0;r.topology='pieces';r.pieces=parts;const rebuilt=buildPieceChain(0,s);
  for(let i=0;i<original.length;i++){near(rebuilt[i].start,original[i].start);near(rebuilt[i].end,original[i].end);}
  assert.equal(stubChain(0,s).length,0);assert.ok(compactRoutes(0,s,compactDefaults).length);
+});
+
+test('clocking a straight rotates all downstream geometry rigidly without changing the upstream pieces',()=>{
+ const s=makeState(),r=s.runners[0];r.stub=0;r.topology='pieces';
+ r.pieces=[{...newPiece(),length:40},{...newPiece(),length:50},{...newPiece('elbow'),sweep:65,roll:0},{...newPiece(),length:80},{...newPiece('elbow'),sweep:30,roll:20}];
+ const a=buildPieceChain(0,s);r.pieces[1].roll=90;const b=buildPieceChain(0,s);
+ const pivot=a[1].end;const rot=p=>{const [x,y,z]=p.map((v,j)=>v-pivot[j]);return [pivot[0]+z,pivot[1]+y,pivot[2]-x];};
+ for(let j=0;j<2;j++){near(a[j].start,b[j].start);near(a[j].end,b[j].end);}
+ for(let j=2;j<a.length;j++){near(rot(a[j].start),b[j].start);near(rot(a[j].end),b[j].end);assert.ok(Math.abs(a[j].length-b[j].length)<1e-7);}
+ assert.deepEqual(materialisePieces(0,s,b),r.pieces);
+});
+test('detach preserves the complete route including a previously fitted downstream connector',()=>{
+ const s=makeState(),r=s.runners[0],a=source(0,s);s.pose.collector=collectorPreset('v14');s.pose.collector.ports[r.socket]={position:[0,0,0],tilt:90,azimuth:90};s.pose.position=[a.position[0],a.position[1]+170,a.position[2]];
+ r.topology='pieces';r.pieces=[{...newPiece(),length:40,roll:75},{...newPiece(),length:50}];
+ const fitted=compactRoutes(0,s,compactDefaults)[0].chain;assert.ok(fitted.length>r.pieces.length);
+ const original=[...stubChain(0,s),...fitted];const next=detachRunner(0,s,fitted);assert.ok(next.collectorDetached);assert.equal(next.pieces[1].roll,75);
+ s.runners[0]=next;const detached=buildPieceChain(0,s);
+ assert.equal(detached.length,original.length);for(let j=0;j<original.length;j++){near(detached[j].start,original[j].start);near(detached[j].end,original[j].end);}
+ assert.deepEqual(compactRoutes(0,s,compactDefaults),[]);s.pose.position[1]+=20;assert.equal(followMovedFixture(0,s,compactDefaults),null);
+ assert.deepEqual(buildPieceChain(0,s).map(x=>x.end),detached.map(x=>x.end));
+ const sol=reconnectPieces(0,s,next.pieces,1,compactDefaults);assert.ok(sol);assert.equal(sol.pieces[1].roll,75);delete next.collectorDetached;next.pieces=sol.pieces;
+ assert.ok(compactRoutes(0,s,compactDefaults).length);
+});
+test('moved collector recloses attached green runner, while explicit detached clock and state round-trip',()=>{
+ const s=legacyGreen();const r=s.runners[2];const parts=materialisePieces(2,s);r.stub=0;r.pieces=parts;
+ let sol=reconnectPieces(2,s,r.pieces,6);assert.ok(sol);r.pieces=sol.pieces;
+ s.pose.position[1]+=5;sol=followMovedFixture(2,s);assert.ok(sol);r.pieces=sol.pieces;near(sol.chain.at(-1).end,socket(r.socket,s.pose).position);
+ const open=detachRunner(2,s,sol.chain);s.runners[2]=open;open.pieces[0].roll=10;
+ const geometry=buildPieceChain(2,s);s.pose.position[0]+=3;assert.equal(followMovedFixture(2,s),null);assert.deepEqual(buildPieceChain(2,s).map(x=>x.end),geometry.map(x=>x.end));
+ assert.deepEqual(compactRoutes(2,s),[]);const f=Array.from({length:5},()=>({options:[],chain:null,stale:false}));
+ const json=exportAssembly(s,f),loaded=parseAssembly(json).state;assert.deepEqual(loaded,s);
+ assert.equal(JSON.parse(json).diagnostics.runners[2].status,'detached');
+ assert.equal(JSON.parse(json).diagnostics.runners[2].parts.length,open.pieces.length);
+ const closure=reconnectPieces(2,loaded,loaded.runners[2].pieces,0);assert.ok(closure);assert.equal(closure.pieces[0].roll,10);
+ near(closure.chain.at(-1).end,socket(r.socket,s.pose).position);
+ const h=history(s);delete s.runners[2].collectorDetached;h.record(s);assert.ok(h.undo().runners[2].collectorDetached);assert.equal(h.redo().runners[2].collectorDetached,undefined);
 });

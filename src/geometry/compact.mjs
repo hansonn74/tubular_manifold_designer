@@ -44,8 +44,16 @@ export function placeLoop(i,state,settings=state.compact??compactDefaults){retur
 export function reconnectPieces(i,state,pieces,lockedIndex=-1,settings=state.compact??compactDefaults){
  return solvePieceClosure(i,state,pieces,{lockedIndex,settings,accept:chain=>angle(chain[0].startTangent,source(i,state).direction)<1e-6&&envelope(chain,state,settings)&&selfClear([...stubChain(i,state),...chain])&&validateRunner(chain,{maxDeviation:settings.maxDeviation,minStraight:0}).valid});
 }
+// A moved fixture can reclose an attached piece chain. An intentionally
+// detached runner must never be altered by movement of the collector.
+export function followMovedFixture(i,state,settings=state.compact??compactDefaults){
+ const r=state.runners[i];
+ if(r.locked||r.collectorDetached||r.keepEndsConnected===false||topologyOf(r)!=='pieces')return null;
+ return reconnectPieces(i,state,r.pieces,-1,settings);
+}
 // Open editing preserves explicit pieces; only a downstream connector is searched.
 export function pieceRoutes(i,state,settings,limit=16){
+ if(state.runners[i].collectorDetached)return [];
  const body=buildPieceChain(i,state),a=source(i,state),b=socket(state.runners[i].socket,state.pose);
  if(body.length&&(angle(body[0].startTangent,a.direction)>1e-6||!envelope(body,state,settings)||!selfClear([...stubChain(i,state),...body])||!validateRunner(body,{maxDeviation:settings.maxDeviation,minStraight:0}).valid))return [];
  const end=body.length?{position:body.at(-1).end,direction:body.at(-1).endTangent}:a;
