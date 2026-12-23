@@ -52,3 +52,10 @@ After the manifold workflow is proven, adapt the reusable routing, component pos
 
 ### Default collector location
 New assemblies and Reset assembly use outlet datum X = 50.367139801453135 mm, Y = 112.9424019523824 mm, Z = -81.68530638283204 mm, taken from the user export dated 2026-12-23. Collector type and routing settings are unchanged; use Compact fabrication for difficult direct routes. Existing imports and the historical V12 trial retain their original poses.
+
+## Phase 3 — Increment 6: freehand spline and Best Fit
+Select a runner and click **Edit spline**. Existing fitted geometry seeds three editable orange points; if no fit exists a simple endpoint-based spline is seeded. Drag the points directly in the viewport plane; use Top, Front or Side to adjust other axes. The smooth ghost tube follows immediately, with fixed head and collector endpoints and tangent directions. No fabrication solver runs while shaping a spline.
+
+Click **Best Fit · 57 mm** to search for the closest available fixed-radius stock-elbow/straight assembly. It ranks candidates by bidirectional sampled deviation from the whole spline, rejects routes behind the head face, screens self-intersections and active envelope/joint limits, and bounds excess length. The cut list is for the selected fitted candidate, not the spline. The orange line shows the desired path after fitting. Further dragging clears the fit, not the spline. Failed searches leave the desired path editable. Other-runner clearance is reported separately; this is a bounded individual fit, not a globally optimised or certified assembly.
+
+Spline points, fitted/unfitted state and candidate choice are saved in JSON and undo/redo. Existing saved legacy routes load unchanged. Compact assembly and Compare collectors remain available for legacy topologies; use Best Fit individually while spline runners are present, so a global search cannot silently replace the desired path or its socket. 

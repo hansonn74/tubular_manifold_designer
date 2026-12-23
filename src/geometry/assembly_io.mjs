@@ -3,6 +3,7 @@ import {compactDefaults,maxJointDeviation,routeDepth} from './compact.mjs';
 import {COLLECTOR_TYPES,collectorPreset} from './collector.mjs';
 import {clearance,guideError,stubChain,stubLength,OD,CLR} from './manifold.mjs';
 import {joint} from './fabrication.mjs';
+import {splineSamples,polylineLength} from './spline.mjs';
 
 export const ASSEMBLY_FORMAT='tubular_manifold_designer';
 export const ASSEMBLY_VERSION=1;
@@ -25,8 +26,9 @@ export function validateState(v){
  object(v,'state');const headPose=pose(v.headPose,'headPose'),p=pose(v.pose,'pose');
  if(v.pose.collector!==undefined)p.collector=validateCollector(v.pose.collector,'pose.collector');
  const runners=array(v.runners,'runners',5).map((x,i)=>{const q='runners.'+i;object(x,q);const r={socket:integer(x.socket,q+'.socket',0,4),guides:array(x.guides,q+'.guides',3).map((g,j)=>vec(g,q+'.guides.'+j)),locked:bool(x.locked,q+'.locked'),candidate:integer(x.candidate,q+'.candidate',0,10000)};
+ if(x.splineFitted!==undefined)r.splineFitted=bool(x.splineFitted,q+'.splineFitted');
  if(x.stub!==undefined)r.stub=num(x.stub,q+'.stub',0,100);
- if(x.topology!==undefined){if(!['direct','u_turn','loop','custom'].includes(x.topology))fail(q+'.topology');r.topology=x.topology;}
+ if(x.topology!==undefined){if(!['direct','u_turn','loop','custom','spline'].includes(x.topology))fail(q+'.topology');r.topology=x.topology;}
  if(x.loop!==undefined&&x.loop!==null)r.loop={...pose(x.loop,q+'.loop'),span:num(x.loop.span,q+'.loop.span',0,250)};
  if(['u_turn','loop'].includes(r.topology)&&!r.loop)fail(q+'.loop required');
  if(x.guideTolerance!==undefined)r.guideTolerance=num(x.guideTolerance,q+'.guideTolerance',1,50);
@@ -42,11 +44,11 @@ function validateView(v){
  return {selected:integer(v.selected,'view.selected',0,4),mouthSelected:integer(v.mouthSelected,'view.mouthSelected',0,4),isolate:bool(v.isolate,'view.isolate'),welds:bool(v.welds,'view.welds'),...(v.showMerge===undefined?{}:{showMerge:bool(v.showMerge,'view.showMerge')}),camera};
 }
 export function fitDiagnostics(state,fits){
- const runners=state.runners.map((r,i)=>{const f=fits[i],chain=f.chain,parts=[...stubChain(i,state),...(chain??[])];return {runner:i,socket:r.socket,candidate:r.candidate,candidateCount:f.options.length,status:f.stale?'previous_fit':chain?'fitted':'no_fit',length:chain?parts.reduce((s,p)=>s+p.length,0):null,stubLength:stubLength(i,state),guideError:chain?guideError(chain,r.guides):null,maxJointDeviation:chain?maxJointDeviation(chain):null,depth:chain?routeDepth(chain,state):null,parts:parts.map(({type,start,end,startTangent,endTangent,length,radius,sweep})=>({type,start,end,startTangent,endTangent,length,...(type==='elbow'?{radius,sweep}:{})})),joints:parts.slice(1).map((p,j)=>joint(parts[j],p))};});
+ const runners=state.runners.map((r,i)=>{const f=fits[i],chain=f.chain,parts=[...stubChain(i,state),...(chain??[])];return {runner:i,socket:r.socket,candidate:r.candidate,candidateCount:f.options.length,...(r.topology==='spline'?{desiredSplineLength:polylineLength(splineSamples(i,state))+stubLength(i,state),splineError:f.options[r.candidate]?.splineError??null}:{}),status:f.stale?'previous_fit':chain?'fitted':'no_fit',length:chain?parts.reduce((s,p)=>s+p.length,0):null,stubLength:stubLength(i,state),guideError:chain?guideError(chain,r.guides):null,maxJointDeviation:chain?maxJointDeviation(chain):null,depth:chain?routeDepth(chain,state):null,parts:parts.map(({type,start,end,startTangent,endTangent,length,radius,sweep})=>({type,start,end,startTangent,endTangent,length,...(type==='elbow'?{radius,sweep}:{})})),joints:parts.slice(1).map((p,j)=>joint(parts[j],p))};});
  return {runners,clearance:clearance(fits.map(f=>f.chain),state),fitted:runners.filter(r=>r.status==='fitted').length};
 }
 export function exportAssembly(state,fits,{view,assetLoaded=false,status={},recentAttempts=[]}={}){
- return JSON.stringify({format:ASSEMBLY_FORMAT,version:ASSEMBLY_VERSION,exportedAt:new Date().toISOString(),solverRevision:'phase_03_increment_05',units:{length:'mm',angle:'degrees'},tube:{od:OD,clr:CLR},state:validateState(state),...(view?{view:validateView(view)}:{}),assets:{v10CollectorLoaded:assetLoaded},diagnostics:{...fitDiagnostics(state,fits),status},recentAttempts:recentAttempts.slice(-20)},null,2);
+ return JSON.stringify({format:ASSEMBLY_FORMAT,version:ASSEMBLY_VERSION,exportedAt:new Date().toISOString(),solverRevision:'phase_03_increment_06',units:{length:'mm',angle:'degrees'},tube:{od:OD,clr:CLR},state:validateState(state),...(view?{view:validateView(view)}:{}),assets:{v10CollectorLoaded:assetLoaded},diagnostics:{...fitDiagnostics(state,fits),status},recentAttempts:recentAttempts.slice(-20)},null,2);
 }
 export function parseAssembly(text){
  if(typeof text!=='string'||text.length>MAX_FILE_BYTES)throw Error('Assembly file too large');
