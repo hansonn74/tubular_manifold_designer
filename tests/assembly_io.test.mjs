@@ -19,7 +19,7 @@ test('all collector presets round trip including original fixed geometry',()=>{f
 test('actual selected V12 candidate reproduced with serialisable fabrication data',()=>{
  const s=v12Trial(),options=compactRoutes(0,s,s.compact),chain=options[s.runners[0].candidate].chain,f=empty();f[0]={options,chain,stale:false};f[1]={options:[],chain,stale:true};
  const json=exportAssembly(s,f),data=JSON.parse(json),loaded=parseAssembly(json).state,again=compactRoutes(0,loaded,loaded.compact)[loaded.runners[0].candidate].chain;
- assert.deepEqual(again.map(p=>p.end),chain.map(p=>p.end));assert.equal(data.diagnostics.fitted,1);assert.equal(data.diagnostics.runners[1].status,'previous_fit');assert.ok(data.diagnostics.runners[0].parts.some(p=>p.type==='elbow'&&p.radius===57));assert.ok(data.diagnostics.runners[0].parts.every(p=>!('point' in p)));
+ assert.deepEqual(again.map(p=>p.end),chain.map(p=>p.end));assert.equal(data.diagnostics.fitted,1);assert.equal(data.diagnostics.runners[1].status,'previous_fit');assert.ok(data.diagnostics.runners[0].parts.some(p=>p.type==='elbow'&&Math.abs(p.radius-59.7811475409836)<1e-8));assert.ok(data.diagnostics.runners[0].parts.every(p=>!('point' in p)));
 });
 test('rejects corrupted and unsupported files, duplicate sockets, nonfinite or missing geometry',()=>{
  const good=JSON.parse(exportAssembly(state(),empty(),{view}));

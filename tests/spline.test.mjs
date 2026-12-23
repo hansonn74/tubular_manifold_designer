@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {makeState,source,socket,dist,stubChain,history} from '../src/geometry/manifold.mjs';
+import {makeState,source,socket,dist,stubChain,history,CLR,STOCK_SWEEP} from '../src/geometry/manifold.mjs';
 import {splineControls,splinePoint,splineSamples,splineError,seedSpline,polylineLength} from '../src/geometry/spline.mjs';
 import {bestSplineRoutes,compactRoutes,compactDefaults,envelope,maxJointDeviation} from '../src/geometry/compact.mjs';
 import {selfClear} from '../src/geometry/topology.mjs';
@@ -18,11 +18,11 @@ test('spline distance evaluates both shortcut and detour deviations',()=>{
  const a=[[0,0,0],[50,50,0],[100,0,0]],b=[[0,0,0],[100,0,0]];
  assert.equal(splineError(a,a).rms,0);assert.ok(splineError(a,b).max>=50);assert.deepEqual(splineError(a,b),splineError(b,a));
 });
-test('Best Fit ranks fixed 57 mm parts by whole-spline agreement and respects envelope',()=>{
+test('Best Fit ranks measured stock parts by whole-spline agreement and respects envelope',()=>{
  const s=makeState();s.compact={...compactDefaults};const seed=compactRoutes(0,s,s.compact)[0];assert.ok(seed);
  s.runners[0].guides=seedSpline(0,s,seed.chain);s.runners[0].topology='spline';const before=JSON.stringify(s),opts=bestSplineRoutes(0,s);
  assert.ok(opts.length);assert.equal(JSON.stringify(s),before);const len=polylineLength(splineSamples(0,s));assert.ok(opts[0].splineError.rms<10);
- for(let i=0;i<opts.length;i++){const c=opts[i];if(i)assert.ok(c.score>=opts[i-1].score);assert.ok(c.chain.every(p=>p.type==='straight'||p.radius===57&&p.sweep<=90+1e-7));assert.ok(envelope(c.chain,s,s.compact));assert.ok(selfClear([...stubChain(0,s),...c.chain]));assert.ok(maxJointDeviation(c.chain)<=10+1e-7);assert.ok(c.length<=Math.max(len*1.45,len+57)+1e-5);near(c.chain[0].start,source(0,s).position);near(c.chain.at(-1).end,socket(s.runners[0].socket,s.pose).position);}
+ for(let i=0;i<opts.length;i++){const c=opts[i];if(i)assert.ok(c.score>=opts[i-1].score);assert.ok(c.chain.every(p=>p.type==='straight'||p.radius===CLR&&p.sweep<=STOCK_SWEEP+1e-7));assert.ok(envelope(c.chain,s,s.compact));assert.ok(selfClear([...stubChain(0,s),...c.chain]));assert.ok(maxJointDeviation(c.chain)<=10+1e-7);assert.ok(c.length<=Math.max(len*1.45,len+57)+1e-5);near(c.chain[0].start,source(0,s).position);near(c.chain.at(-1).end,socket(s.runners[0].socket,s.pose).position);}
  assert.equal(bestSplineRoutes(0,s,{...s.compact,maxDepth:10}).length,0);
 });
 test('unfitted and fitted spline edit state round trip, preserve original guides and undo',()=>{
@@ -64,7 +64,7 @@ test('Best Fit preserves a deliberate 270-degree sweep rather than flattening to
  const {add,sampleChain}=await import('../src/geometry/manifold.mjs');
  const s={...makeState(),compact:{...compactDefaults}},r=s.runners[0],a=source(0,s),parts=[straight(a.position,add(a.position,a.direction,110))];
  let p=parts[0].end,t=a.direction,n=[1,0,0];
- for(let j=0;j<3;j++){const g=elbow(p,t,n,57,90);parts.push(g);p=g.end;n=t.map(x=>-x);t=g.endTangent;}
+ for(let j=0;j<3;j++){const g=elbow(p,t,n,CLR,90);parts.push(g);p=g.end;n=t.map(x=>-x);t=g.endTangent;}
  parts.push(straight(p,add(p,t,5)));
  s.pose.collector=collectorPreset('v14');const port=s.pose.collector.ports[r.socket];port.position=[0,0,0];port.tilt=90;port.azimuth=180;s.pose.position=parts.at(-1).end;
  r.splineSegments=seedSplineSegments(0,s,parts);r.guides=splineGuideSummary(r.splineSegments);r.topology='spline';
@@ -89,7 +89,7 @@ test('Best Fit approximates an oversized freehand 270-degree sweep with stock be
  r.splineSegments=seedSplineSegments(0,s,parts);r.guides=splineGuideSummary(r.splineSegments);r.topology='spline';
  const opts=bestSplineRoutes(0,s);assert.ok(opts.length,'oversized three-quarter sweep must fit');
  assert.ok(opts[0].chain.filter(g=>g.type==='elbow').reduce((sum,g)=>sum+g.sweep,0)>230);
- assert.ok(opts[0].splineError.rms<15);assert.ok(opts[0].chain.every(g=>g.type==='straight'||g.radius===57));
+ assert.ok(opts[0].splineError.rms<15);assert.ok(opts[0].chain.every(g=>g.type==='straight'||g.radius===CLR));
 
 });
 test('converting an unfitted 270-degree loop to spline keeps the entire loop ghost',async()=>{
@@ -100,4 +100,25 @@ test('converting an unfitted 270-degree loop to spline keeps the entire loop gho
  assert.equal(c.length,body.length+2);
  near(c[0][0],source(0,s).position);near(c.at(-1)[3],socket(r.socket,s.pose).position);
  for(let j=0;j<body.length;j++){near(c[j+1][0],body[j].start);near(c[j+1][3],body[j].end);}
+});
+
+test('flexible drag distributes movement and limits concertina deformation while fixing ends',async()=>{
+ const {prepareTubeDrag,bendTubeDrag}=await import('../src/geometry/spline.mjs');
+ const controls=Array.from({length:6},(_,i)=>Array.from({length:4},(_,j)=>[60*i+20*j,0,0]));
+ const d=prepareTubeDrag(controls,3),soft=bendTubeDrag(d,[0,20,0]),fold=bendTubeDrag(d,[-180,0,0]);
+ assert.equal(soft.fraction,1);assert.ok(soft.controls[1][3][1]>0);assert.ok(soft.controls[2][3][1]>soft.controls[1][3][1]);
+ assert.deepEqual(soft.controls[0].slice(0,2),controls[0].slice(0,2));assert.deepEqual(soft.controls.at(-1).slice(2),controls.at(-1).slice(2));
+ assert.ok(fold.fraction<.5);assert.ok(fold.controls.every((c,i)=>c[3][0]-c[0][0]>=42-1e-6));
+ const precise=bendTubeDrag(prepareTubeDrag(controls,3,{precise:true}),[0,200,0]);assert.ok(precise.fraction<1);
+ for(const result of [soft,fold,precise])for(let j=1;j<result.controls.length;j++)near(result.controls[j-1][3],result.controls[j][0]);
+});
+
+test('changing the head stub translates the attached section and leaves the collector end fixed',async()=>{
+ const {shiftSplineStart}=await import('../src/geometry/spline.mjs');
+ const c=Array.from({length:5},(_,i)=>Array.from({length:4},(_,j)=>[0,60*i+20*j,0]));
+ const m=shiftSplineStart(c,[0,-20,0]);
+ assert.deepEqual(m[0],c[0].map(p=>[p[0],p[1]-20,p[2]]));
+ assert.deepEqual(m.at(-1).slice(2),c.at(-1).slice(2));
+ for(let j=1;j<m.length;j++)near(m[j-1][3],m[j][0]);
+ assert.ok(m[2][0][1]<c[2][0][1]);assert.ok(m[2][0][1]>c[2][0][1]-20);
 });

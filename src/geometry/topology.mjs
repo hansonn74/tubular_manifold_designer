@@ -1,13 +1,13 @@
 // Explicit topology: a rigid stock-elbow loop cannot be simplified by the solver.
 import {straight,elbow,validateRunner} from './fabrication.mjs';
-import {OD,CLR,source,socket,rotate,add,sub,dist,splitElbows,sampleChain,stubChain,guideError} from './manifold.mjs';
+import {OD,CLR,STOCK_SWEEP,source,socket,rotate,add,sub,dist,splitElbows,sampleChain,stubChain,guideError} from './manifold.mjs';
 const dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0),mul=(a,s)=>a.map(v=>v*s),norm=a=>Math.hypot(...a),unit=a=>{const l=norm(a);if(l<1e-9)throw Error('Degenerate vector');return mul(a,1/l);};
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],clamp=x=>Math.max(-1,Math.min(1,x)),rad=x=>x*Math.PI/180,deg=x=>x*180/Math.PI;
 const ang=(a,b)=>Math.acos(clamp(dot(a,b)));
 export const topologyOf=r=>r.topology??'direct';
 export const hasLoop=r=>['u_turn','loop'].includes(topologyOf(r));
 function euler(t,n){const z=cross(t,n),pitch=Math.asin(clamp(-t[2]));if(Math.abs(Math.cos(pitch))<1e-8)return [0,deg(pitch),deg(Math.atan2(-n[0],n[1]))];return [deg(Math.atan2(n[2],z[2])),deg(pitch),deg(Math.atan2(t[1],t[0]))];}
-export function loopTemplate(config,kind){if(!config||!['u_turn','loop'].includes(kind)||!Number.isFinite(config.span)||config.span<0||config.span>250)throw Error('Invalid loop');let p=config.position,t=rotate([1,0,0],config.rotation),n=rotate([0,1,0],config.rotation),out=[];for(let j=0;j<(kind==='u_turn'?2:3);j++){const part=elbow(p,t,n,CLR,90);out.push(part);p=part.end;[t,n]=[n,mul(t,-1)];if(j===0&&config.span>1e-7){const end=add(p,t,config.span);out.push(straight(p,end));p=end;}}return out;}
+export function loopTemplate(config,kind){if(!config||!['u_turn','loop'].includes(kind)||!Number.isFinite(config.span)||config.span<0||config.span>250)throw Error('Invalid loop');let p=config.position,t=rotate([1,0,0],config.rotation),n=rotate([0,1,0],config.rotation),out=[];for(let j=0;j<(kind==='u_turn'?2:3);j++){const part=elbow(p,t,n,CLR,STOCK_SWEEP);out.push(part);p=part.end;[t,n]=[part.endTangent,add(mul(n,Math.cos(rad(STOCK_SWEEP))),t,-Math.sin(rad(STOCK_SWEEP)))];if(j===0&&config.span>1e-7){const end=add(p,t,config.span);out.push(straight(p,end));p=end;}}return out;}
 export function loopSeed(i,state,kind,roll=0,span=0,lead=0,flip=1,planar=false){const a=source(i,state),head=state.headPose.rotation,theta=rad(roll),n=rotate([Math.cos(theta),0,Math.sin(theta)],head),t=a.direction;if(kind==='u_turn'&&!planar)return {position:add(a.position,t,lead),rotation:euler(t,n),span};const side=mul(unit(cross(t,n)),flip);return {position:add(add(add(a.position,t,CLR),n,CLR),n,lead),rotation:euler(n,side),span};}
 function appendStraight(arr,p,q){if(dist(p,q)>1e-6)arr.push(straight(p,q));}
 function arc(p,t,v){const a=ang(t,v);if(a<1e-7)return null;if(a>Math.PI-1e-6)throw Error('Reversal');return elbow(p,t,v,CLR,deg(a));}

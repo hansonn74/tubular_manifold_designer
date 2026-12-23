@@ -1,5 +1,5 @@
 // Freehand desired centreline, independent of fabrication geometry.
-import {source,socket,add,sub,dist,sampleChain,stubChain,CLR} from './manifold.mjs';
+import {source,socket,add,sub,dist,sampleChain,stubChain,CLR,OD} from './manifold.mjs';
 import {hasLoop,loopTemplate,topologyOf} from './topology.mjs';
 const mul=(v,s)=>v.map(x=>x*s),norm=v=>Math.hypot(...v),unit=v=>{const n=norm(v);return n>1e-9?mul(v,1/n):[0,0,0];};
 export const MAX_SPLINE_SEGMENTS=32;
@@ -91,7 +91,7 @@ export function splinePoint(controls,t){
 export function splineSamples(i,state,count=96){const c=splineControls(i,state);count=Math.max(count,c.length*12);return Array.from({length:count+1},(_,j)=>splinePoint(c,j/count));}
 export function polylineLength(points){return points.slice(1).reduce((s,p,j)=>s+dist(p,points[j]),0);}
 function along(points,f){const target=polylineLength(points)*f;let s=0;for(let j=1;j<points.length;j++){const d=dist(points[j],points[j-1]);if(d>1e-9&&s+d>=target)return add(points[j-1],sub(points[j],points[j-1]),(target-s)/d);s+=d;}return [...points.at(-1)];}
-export function seedSpline(i,state,chain){const a=source(i,state),b=socket(state.runners[i].socket,state.pose);if(chain?.length){const pts=sampleChain(chain,4);return [.25,.5,.75].map(f=>along(pts,f));}const span=dist(a.position,b.position),lead=Math.min(57,span/3),p=add(a.position,a.direction,lead),q=add(b.position,b.direction,-lead);return [p,mul(add(p,q),.5),q];}
+export function seedSpline(i,state,chain){const a=source(i,state),b=socket(state.runners[i].socket,state.pose);if(chain?.length){const pts=sampleChain(chain,4);return [.25,.5,.75].map(f=>along(pts,f));}const span=dist(a.position,b.position),lead=Math.min(CLR,span/3),p=add(a.position,a.direction,lead),q=add(b.position,b.direction,-lead);return [p,mul(add(p,q),.5),q];}
 function distanceToPolyline(p,line){let best=Infinity;for(let j=1;j<line.length;j++){const a=line[j-1],v=sub(line[j],a),w=sub(p,a),d=v.reduce((s,x)=>s+x*x,0),t=d>1e-12?Math.max(0,Math.min(1,w.reduce((s,x,k)=>s+x*v[k],0)/d)):0;best=Math.min(best,dist(p,add(a,v,t)));}return best;}
 export function splineError(desired,actual){const a=desired.map(p=>distanceToPolyline(p,actual)),b=actual.map(p=>distanceToPolyline(p,desired));return {rms:Math.sqrt((a.reduce((s,x)=>s+x*x,0)/a.length+b.reduce((s,x)=>s+x*x,0)/b.length)/2),max:Math.max(...a,...b)};}
 const dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0);
@@ -139,7 +139,7 @@ export function splinePolygons(i,state,dense=splineSamples(i,state,192)){
 }
 export function splineFitPolicy(i,state){
  const dense=splineSamples(i,state,192),length=polylineLength(dense),desired=resample(dense,Math.min(128,Math.max(32,Math.ceil(length/10))));
- // A 57 mm bend cannot follow arbitrary freehand curvature. A rejected fit
+ // A stock bend cannot follow arbitrary freehand curvature. A rejected fit
  // leaves the desired spline visible, rather than replacing it with a shortcut.
  const extra=[[along(dense,.5)],[along(dense,.33),along(dense,.67)],[along(dense,.25),along(dense,.5),along(dense,.75)]];
  return {extra,polygons:splinePolygons(i,state,dense),accept:chain=>{
@@ -152,4 +152,73 @@ export function splineFitPolicy(i,state){
   if(error.max>30)return null;
   return {score:ordered.rms+error.rms+error.max*.2+Math.abs(l-length)*.03,splineError:error,orderedError:ordered};
  }};
+}
+
+// Flexible tube deformation. Work in arc-length space and distribute movement
+// over a broad neighbourhood; retain the two end positions and tangent handles.
+// Guard local shortening/stretch, sampled bend radius and nonlocal overlap.
+// Already imperfect imported curves may be edited, but not made worse locally.
+function dragMetrics(controls){
+ const sampled=controls.map(c=>Array.from({length:13},(_,j)=>splinePoint([c],j/12)));
+ const segLengths=sampled.map(polylineLength),dense=sampled.flat(),length=segLengths.reduce((s,x)=>s+x,0);
+ const points=resample(dense,Math.max(12,Math.min(100,Math.ceil(length/10))));
+ const radiusOf=(q,p,r)=>{
+  const a=sub(p,q),b=sub(r,p),c=sub(r,q);
+  const cross=[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],den=2*norm(cross);
+  return den>1e-8?norm(a)*norm(b)*norm(c)/den:Infinity;
+ };
+ const radii=points.slice(1,-1).map((p,j)=>radiusOf(points[j],p,points[j+2]));
+ const localRadii=sampled.map(seg=>Math.min(...seg.slice(1,-1).map((p,j)=>radiusOf(seg[j],p,seg[j+2]))));
+ const step=length/(points.length-1);let gap=Infinity;
+ for(let i=0;i<points.length;i++)for(let j=i+1;j<points.length;j++)if((j-i)*step>OD*1.5)gap=Math.min(gap,dist(points[i],points[j]));
+ return {length,segLengths,radius:Math.min(...radii),localRadii,gap};
+}
+export function prepareTubeDrag(controls,knot,{precise=false}={}){
+ if(knot<1||knot>=controls.length)throw Error('Fixed spline endpoint');
+ const original=structuredClone(controls),baseline=dragMetrics(original),s=[0];
+ for(const l of baseline.segLengths)s.push(s.at(-1)+l);
+ return {original,baseline,s,knot,precise};
+}
+export function bendTubeDrag(prepared,delta){
+ const {original,baseline,s,knot,precise}=prepared,anchor=s[knot];
+ // Shift uses finer influence, never an unconstrained single-knot translation.
+ const width=CLR*(precise?1.9:3.5),smooth=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
+ function deform(factor){
+  return original.map((seg,i)=>seg.map((p,j)=>{
+   if(i===0&&j<2||i===original.length-1&&j>1)return [...p];
+   const pos=s[i]+(s[i+1]-s[i])*j/3,d=Math.abs(pos-anchor);
+   // Taper both end effects continuously, even if the influence spans the tube.
+   const fade=smooth(pos/Math.max(1,Math.min(anchor,width/2)))*smooth((s.at(-1)-pos)/Math.max(1,Math.min(s.at(-1)-anchor,width/2)));
+   const w=smooth(1-d/width)*fade;
+   return add(p,delta,w*factor);
+  }));
+ }
+ function acceptable(c){
+  const m=dragMetrics(c);
+  if(m.length<baseline.length*.9||m.length>baseline.length*1.15)return false;
+  if(m.segLengths.some((l,i)=>l<baseline.segLengths[i]*.7||l>baseline.segLengths[i]*1.4))return false;
+  // Permit gradual correction of an existing kink, not further tightening.
+  if(m.radius<Math.min(CLR*.78,baseline.radius*.94)-.5)return false;
+  if(m.localRadii.some((r,i)=>r<Math.min(CLR*.78,baseline.localRadii[i]*.94)-.5))return false;
+  if(m.gap<Math.min(OD,baseline.gap)-.5)return false;
+  return true;
+ }
+ let candidate=deform(1);if(acceptable(candidate))return {controls:candidate,fraction:1};
+ let lo=0,hi=1,best=original;
+ for(let j=0;j<10;j++){const mid=(lo+hi)/2,c=deform(mid);if(acceptable(c)){lo=mid;best=c;}else hi=mid;}
+ return {controls:best,fraction:lo};
+}
+
+// A stub change translates the attached section rather than changing only
+// the first Bézier endpoint. Displacement fades towards the unchanged outlet.
+export function shiftSplineStart(controls,delta){
+ const lengths=controls.map(c=>polylineLength(Array.from({length:13},(_,j)=>splinePoint([c],j/12)))),s=[0];
+ for(const l of lengths)s.push(s.at(-1)+l);
+ const full=Math.min(lengths[0],s.at(-1)*.35),end=Math.min(s.at(-1),full+CLR*2.5);
+ return controls.map((c,i)=>c.map((p,j)=>{
+  if(i===0&&j<2)return add(p,delta);
+  if(i===controls.length-1&&j>1)return [...p];
+  const at=s[i]+lengths[i]*j/3,x=Math.max(0,Math.min(1,(at-full)/Math.max(1e-8,end-full))),w=1-x*x*(3-2*x);
+  return add(p,delta,w);
+ }));
 }

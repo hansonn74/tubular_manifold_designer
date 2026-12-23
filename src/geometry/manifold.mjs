@@ -1,7 +1,9 @@
 import {elbow,straight} from './fabrication.mjs';
 import {mouthWorld,collectorPreset} from './collector.mjs';
 import {searchRoutes} from './route_search.mjs';
-export const OD=48.3, CLR=57, STUB=22.5;
+import {OD,CLR,STOCK_SWEEP} from './stock.mjs';
+export {OD,CLR,STOCK_SWEEP};
+export const STUB=22.5;
 export const HEAD={length:494,height:58,thickness:16,portDia:48,portX:[63,154,245,336,427],portY:29.1,datumX:245,boltDia:8,boltRows:[{y:44,x:[11,113.5,204.5,295.5,386.5,477.5]},{y:16,x:[30.5,121.5,212.5,303.5,394.5,485.5]}]};
 export const T3={width:112,height:76,thickness:12,aperture:[60,43],transition:18};
 export const add=(a,b,s=1)=>a.map((v,i)=>v+b[i]*s), sub=(a,b)=>add(a,b,-1), dist=(a,b)=>Math.hypot(...sub(a,b));
@@ -12,7 +14,7 @@ export function socket(i,pose){return mouthWorld(i,pose);}
 export function stubLength(i,state){return state?.runners?.[i]?.stub??STUB;}
 export function source(i,state){const pose=state?.headPose??{position:[0,0,0],rotation:[0,0,0]};return {position:add(pose.position,rotate([HEAD.portX[i]-HEAD.datumX,stubLength(i,state),0],pose.rotation)),direction:rotate([0,1,0],pose.rotation)};}
 export function stubChain(i,state){const p=source(i,state),l=stubLength(i,state);return l>1e-7?[straight(add(p.position,p.direction,-l),p.position)]:[];}
-export function splitElbows(chain){return chain.flatMap(g=>{if(g.type!=='elbow'||g.sweep<=90+1e-8)return [g];let pos=g.start,t=g.startTangent;const mid=g.point(.5),a=rad(g.sweep/2),normal=mid.map((v,i)=>(v-pos[i]-t[i]*g.radius*Math.sin(a))/(g.radius*(1-Math.cos(a))));let n=normal,remaining=g.sweep,out=[];while(remaining>1e-8){const angle=Math.min(90,remaining),part=elbow(pos,t,n,g.radius,angle),b=rad(angle);n=n.map((v,i)=>v*Math.cos(b)-t[i]*Math.sin(b));pos=part.end;t=part.endTangent;remaining-=angle;out.push(part);}return out;});}
+export function splitElbows(chain){return chain.flatMap(g=>{if(g.type!=='elbow'||g.sweep<=STOCK_SWEEP+1e-8)return [g];let pos=g.start,t=g.startTangent;const mid=g.point(.5),a=rad(g.sweep/2),normal=mid.map((v,i)=>(v-pos[i]-t[i]*g.radius*Math.sin(a))/(g.radius*(1-Math.cos(a))));let n=normal,remaining=g.sweep,out=[];const stockPiece=g.sweep/Math.ceil(g.sweep/STOCK_SWEEP);while(remaining>1e-8){const angle=Math.min(stockPiece,remaining),part=elbow(pos,t,n,g.radius,angle),b=rad(angle);n=n.map((v,i)=>v*Math.cos(b)-t[i]*Math.sin(b));pos=part.end;t=part.endTangent;remaining-=angle;out.push(part);}return out;});}
 export function routePoints(i,state){const r=state.runners[i],a=source(i,state),b=socket(r.socket,state.pose);return [a.position,add(a.position,a.direction,60),...r.guides,add(b.position,b.direction,-60),b.position];}
 export function fitRunner(i,state){const a=source(i,state),b=socket(state.runners[i].socket,state.pose);return searchRoutes(routePoints(i,state),a.direction,b.direction,OD).map(c=>({...c,chain:splitElbows(c.chain)}));}
 export function sampleChain(chain,step=5){return chain.flatMap(g=>{const n=Math.max(1,Math.ceil(g.length/step));return Array.from({length:n+1},(_,j)=>g.type==='elbow'?g.point(j/n):add(g.start,sub(g.end,g.start),j/n));});}
