@@ -38,3 +38,6 @@ Open `manifold.html`, place both fixtures, and choose **Compact fabrication** fo
 
 ## Phase 3 — Increment 3
 Select a runner, choose **180° return**, **270° loop** or **Required guides**, and edit the loop pose or guides. **Find loop position** seeds a fixed stock-elbow return; **Move loop** and **Rotate loop** allow freehand placement. Adjust loop extension and head stub length, including zero. Global compact search retains these explicit topologies and poses. See [topology notes](docs/phase_03_increment_03.md).
+
+## Phase 3 — Increment 4
+Select V10, V11, V12 or V13 under **Collector design**. The three new prototypes have editable mouth positions and angles, dimensions, and independently positionable T3 flange. **Compare collectors** searches all four presets while preserving the turbo mounting plane; use a successful result or **Load V12 trial** to inspect the tested 239.4 mm complete envelope. **Zero all stubs** is a separate undoable command. Concept bodies are translucent packaging envelopes, not manufacturable collector meshes. See [collector notes](docs/phase_03_increment_04.md).

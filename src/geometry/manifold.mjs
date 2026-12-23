@@ -1,4 +1,5 @@
 import {elbow,straight} from './fabrication.mjs';
+import {mouthWorld} from './collector.mjs';
 import {searchRoutes} from './route_search.mjs';
 export const OD=48.3, CLR=57, STUB=22.5;
 export const HEAD={length:494,height:58,thickness:16,portDia:48,portX:[63,154,245,336,427],portY:29.1,datumX:245,boltDia:8,boltRows:[{y:44,x:[11,113.5,204.5,295.5,386.5,477.5]},{y:16,x:[30.5,121.5,212.5,303.5,394.5,485.5]}]};
@@ -7,7 +8,7 @@ export const add=(a,b,s=1)=>a.map((v,i)=>v+b[i]*s), sub=(a,b)=>add(a,b,-1), dist
 const rad=x=>x*Math.PI/180, dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);
 // Extrinsic X,Y,Z rotations, matching Three.js Euler ZYX.
 export function rotate(v,r){let [x,y,z]=v;const [a,b,c]=r.map(rad);[y,z]=[y*Math.cos(a)-z*Math.sin(a),y*Math.sin(a)+z*Math.cos(a)];[x,z]=[x*Math.cos(b)+z*Math.sin(b),-x*Math.sin(b)+z*Math.cos(b)];[x,y]=[x*Math.cos(c)-y*Math.sin(c),x*Math.sin(c)+y*Math.cos(c)];return [x,y,z];}
-export function socket(i,pose){const a=i*2*Math.PI/5,c=Math.cos(a),s=Math.sin(a),k=Math.SQRT1_2;return {position:add(pose.position,rotate([46*c,46*s,42],pose.rotation)),direction:rotate([-c*k,-s*k,-k],pose.rotation)};}
+export function socket(i,pose){return mouthWorld(i,pose);}
 export function stubLength(i,state){return state?.runners?.[i]?.stub??STUB;}
 export function source(i,state){const pose=state?.headPose??{position:[0,0,0],rotation:[0,0,0]};return {position:add(pose.position,rotate([HEAD.portX[i]-HEAD.datumX,stubLength(i,state),0],pose.rotation)),direction:rotate([0,1,0],pose.rotation)};}
 export function stubChain(i,state){const p=source(i,state),l=stubLength(i,state);return l>1e-7?[straight(add(p.position,p.direction,-l),p.position)]:[];}

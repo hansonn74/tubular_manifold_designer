@@ -1,7 +1,8 @@
 // Exact fixed-radius arc centres and bounded assembly search. No CAD dependencies.
 import {straight,elbow,validateRunner,joint} from './fabrication.mjs';
-import {OD,CLR,STUB,stubChain,stubLength,source,socket,splitElbows,sampleChain,rotate,add,sub,dist,guideError,fitRunner} from './manifold.mjs';
+import {OD,CLR,STUB,stubChain,stubLength,source,socket,splitElbows,sampleChain,rotate,add,sub,dist,guideError,fitRunner,makeState} from './manifold.mjs';
 import {topologyOf,hasLoop,topologyRoutes,honoursGuides,autoPlaceLoop,bridgeRoutes,selfClear} from './topology.mjs';
+import {collectorDepth,fixtureWithinEnvelope,mouthClearance,collectorPreset,withCollectorPreset,COLLECTOR_TYPES} from './collector.mjs';
 const dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0),mul=(a,s)=>a.map(v=>v*s),norm=a=>Math.hypot(...a),unit=a=>{const n=norm(a);if(n<1e-8)throw Error('Degenerate segment');return mul(a,1/n);};
 const rad=x=>x*Math.PI/180,deg=x=>x*180/Math.PI;
 const angle=(a,b)=>Math.acos(Math.max(-1,Math.min(1,dot(a,b))));
@@ -32,7 +33,8 @@ export function fitCompactRoute(points,{radius=CLR,maxDeviation=10,faceAngle=max
 }
 
 export function routeDepth(chain,state){const pose=state.headPose,normal=rotate([0,1,0],pose.rotation);return Math.max(...sampleChain(chain,4).map(p=>dot(sub(p,pose.position),normal)))+OD/2;}
-export function envelope(chain,state,settings){const pose=state.headPose,normal=rotate([0,1,0],pose.rotation),across=rotate([1,0,0],pose.rotation),up=rotate([0,0,1],pose.rotation);for(const g of chain){const n=Math.max(1,Math.ceil(g.length/4));for(let j=0;j<=n;j++){const f=j/n,p=sub(g.type==='elbow'?g.point(f):add(g.start,sub(g.end,g.start),f),pose.position),t=g.type==='straight'?g.startTangent:unit(sub(g.point(Math.min(1,f+1e-5)),g.point(Math.max(0,f-1e-5)))),y=dot(p,normal),axialRadius=OD/2*Math.sqrt(Math.max(0,1-dot(t,normal)**2));if(y-axialRadius<-.05||settings.maxDepth&&y+OD/2>settings.maxDepth||settings.maxWidth&&Math.abs(dot(p,across))+OD/2>settings.maxWidth/2||settings.maxHeight&&Math.abs(dot(p,up))+OD/2>settings.maxHeight/2)return false;}}return true;}
+function tangentAt(g,f){if(g.type==='straight')return g.startTangent;const a=rad(g.sweep),s=Math.sin(a);if(Math.abs(s)<1e-7)return unit(add(mul(g.startTangent,1-f),g.endTangent,f));const n=mul(add(g.endTangent,g.startTangent,-Math.cos(a)),1/s);return unit(add(mul(g.startTangent,Math.cos(a*f)),n,Math.sin(a*f)));}
+export function envelope(chain,state,settings){const pose=state.headPose,normal=rotate([0,1,0],pose.rotation),across=rotate([1,0,0],pose.rotation),up=rotate([0,0,1],pose.rotation);for(const g of chain){const n=Math.max(1,Math.ceil(g.length/4));for(let j=0;j<=n;j++){const f=j/n,p=sub(g.type==='elbow'?g.point(f):add(g.start,sub(g.end,g.start),f),pose.position),t=tangentAt(g,f),y=dot(p,normal),axialRadius=OD/2*Math.sqrt(Math.max(0,1-dot(t,normal)**2));if(y-axialRadius<-.05||settings.maxDepth&&y+OD/2>settings.maxDepth||settings.maxWidth&&Math.abs(dot(p,across))+OD/2>settings.maxWidth/2||settings.maxHeight&&Math.abs(dot(p,up))+OD/2>settings.maxHeight/2)return false;}}return true;}
 export function placeLoop(i,state,settings=state.compact??compactDefaults){return autoPlaceLoop(i,state,settings,fitCompactRoute,routeDepth,envelope);}
 export function compactRoutes(i,state,settings=state.compact??compactDefaults,limit=16){
  const topology=topologyOf(state.runners[i]);if(hasLoop(state.runners[i]))return topologyRoutes(i,state,settings,limit,fitCompactRoute,routeDepth,envelope);
@@ -79,13 +81,21 @@ function meetsClearance(a,b,min){
  return true;
 }
 export async function compactAssembly(state,settings=state.compact??compactDefaults,{progress=()=>{},maxNodes=120000,limit=12}={}){
+ if(mouthClearance(state.pose)<-1e-6)return {ok:false,nodes:0,reason:'Collector mouth centres too close for tube OD'};if(!fixtureWithinEnvelope(state,settings))return {ok:false,nodes:0,reason:'Collector/T3 envelope outside packaging limits'};
  const pools=[];for(let i=0;i<5;i++){const row=[];for(let j=0;j<5;j++){if(state.runners[i].locked&&j!==state.runners[i].socket)continue;const s=structuredClone(state);s.runners[i].socket=j;const opts=compactRoutes(i,s,settings,16);opts.forEach((c,k)=>{if(k>=limit&&!(k===opts.length-1&&c.chain.some((p,j)=>j&&p.type==='elbow'&&c.chain[j-1].type==='elbow')))return;row.push({...c,i,j,k,samples:sampleChain([...stubChain(i,s),...c.chain],5),id:i+':'+j+':'+k});});await new Promise(r=>setTimeout(r,0));}row.sort((a,b)=>a.depth-b.depth||a.length-b.length);pools.push(row);progress(i+1,5);}
  if(pools.some(p=>!p.length))return {ok:false,reason:'At least one runner has no candidate within constraints',nodes:0};
  const order=[0,1,2,3,4].sort((a,b)=>pools[a].length-pools[b].length),cache=new Map();let best=null,nodes=0;
  function compatible(a,b){const key=[a.id,b.id].sort().join('|');if(!cache.has(key))cache.set(key,meetsClearance(a.samples,b.samples,settings.clearance));return cache.get(key);}
  function visit(chosen,used,depth,length,pieces){if(nodes++>=maxNodes)return;if(best&&(depth>best.depth+1e-6||depth===best.depth&&length>=best.length))return;if(chosen.length===5){const score=[depth,length,pieces];if(!best||depth<best.depth-1e-6||Math.abs(depth-best.depth)<1e-6&&(length<best.length||length===best.length&&pieces<best.pieces))best={depth,length,pieces,chosen:[...chosen]};return;}
   for(const c of pools[order[chosen.length]]){if(nodes>=maxNodes)break;if(used.has(c.j)||chosen.some(q=>!compatible(q,c)))continue;used.add(c.j);visit([...chosen,c],used,Math.max(depth,c.depth),length+c.length,pieces+c.chain.length);used.delete(c.j);}}
- visit([],new Set(),0,0,0);
+ visit([],new Set(),collectorDepth(state),0,0);
  return best?{ok:true,nodes,depth:best.depth,length:best.length,assignments:best.chosen.sort((a,b)=>a.i-b.i).map(c=>({socket:c.j,candidate:c.k}))}:{ok:false,nodes,reason:nodes>=maxNodes?'Search budget exhausted; no compatible assembly found':'No compatible assembly found for these poses'};
 }
 export function maxJointDeviation(chain){return chain.slice(1).reduce((m,p,i)=>Math.max(m,joint(chain[i],p).deviation),0);}
+
+// Compare fixed collector/T3 datum, fixture orientation, guides, loop poses and clearance.
+export async function compareCollectors(state,settings,{progress=()=>{},maxNodes=120000}={}){const results=[];for(const type of COLLECTOR_TYPES){const s=structuredClone(state);s.pose=withCollectorPreset(s.pose,type);const r=await compactAssembly(s,settings,{maxNodes,progress:(done,total)=>progress(type,done,total)});results.push({type,...r,fixtureDepth:collectorDepth(s)});progress(type,5,5);}return results;}
+
+// Reproducible controlled trial; storing assignments preserves the exact chosen
+// candidates, rather than forcing users to rerun the full comparison.
+export function v12Trial(){const s=makeState();s.pose.position[1]=190;s.pose=withCollectorPreset(s.pose,'v12');s.compact={...compactDefaults,enabled:true};const mapping=[4,0,1,2,3],candidates=[5,0,0,0,3];s.runners.forEach((r,i)=>Object.assign(r,{stub:0,socket:mapping[i],candidate:candidates[i]}));return s;}
