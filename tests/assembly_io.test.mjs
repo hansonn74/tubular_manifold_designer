@@ -15,7 +15,7 @@ test('round trip all editable assembly fields, camera and zero-fit layout',()=>{
  const json=exportAssembly(s,empty(),{view,status:{compact:'No compatible fit'},recentAttempts:Array.from({length:25},(_,i)=>({i}))}),p=JSON.parse(json),loaded=parseAssembly(json);
  assert.deepEqual(loaded.state,s);assert.deepEqual(loaded.view,view);assert.equal(p.diagnostics.fitted,0);assert.ok(p.diagnostics.runners.every(r=>r.status==='no_fit'));assert.equal(p.recentAttempts.length,20);assert.equal(p.diagnostics.status.compact,'No compatible fit');
 });
-test('all collector presets round trip including original fixed geometry',()=>{for(const type of ['v10','v11','v12','v13','v14']){const s=state();s.pose.collector=collectorPreset(type);assert.deepEqual(parseAssembly(exportAssembly(s,empty())).state,s);}});
+test('all collector presets round trip including original fixed geometry',()=>{for(const type of ['v10','v11','v12','v13','v14','v15']){const s=state();s.pose.collector=collectorPreset(type);assert.deepEqual(parseAssembly(exportAssembly(s,empty())).state,s);}});
 test('actual selected V12 candidate reproduced with serialisable fabrication data',()=>{
  const s=v12Trial(),options=compactRoutes(0,s,s.compact),chain=options[s.runners[0].candidate].chain,f=empty();f[0]={options,chain,stale:false};f[1]={options:[],chain,stale:true};
  const json=exportAssembly(s,f),data=JSON.parse(json),loaded=parseAssembly(json).state,again=compactRoutes(0,loaded,loaded.compact)[loaded.runners[0].candidate].chain;

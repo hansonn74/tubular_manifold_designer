@@ -1,7 +1,7 @@
 // Collector packaging prototypes. Coordinate system: outlet at local Z=0,
 // flow towards -Z. Mouth angles refer to incoming flow, not outward normals.
 // These envelopes are not fabricated collector solids or validated flow paths.
-export const COLLECTOR_TYPES=['v10','v11','v12','v13','v14'];
+export const COLLECTOR_TYPES=['v10','v11','v12','v13','v14','v15'];
 const rad=x=>x*Math.PI/180,deg=x=>x*180/Math.PI;
 const add=(a,b)=>a.map((v,i)=>v+b[i]),sub=(a,b)=>a.map((v,i)=>v-b[i]),mul=(a,k)=>a.map(v=>v*k),dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],unit=a=>mul(a,1/Math.hypot(...a));
 export const T3_DIMS={width:112,height:76,thickness:12,aperture:[60,43],transition:18};
@@ -11,7 +11,7 @@ const radial=(height,tilt)=>Array.from({length:5},(_,i)=>{const a=i*72;return po
 const inward=(x,y,z,tilt)=>port([x,y,z],tilt,deg(Math.atan2(-y,-x)));
 export function collectorPreset(type='v10'){
  if(!COLLECTOR_TYPES.includes(type))throw Error('Unknown collector');
- const ports=type==='v10'?radial(42,45):type==='v11'?radial(29,18):type==='v14'?[port([-55,-24,30],0),port([0,-24,30],0),port([55,-24,30],0),port([27.5,24,30],0),port([-27.5,24,30],0)]:type==='v12'?[inward(-55,-24,32,15),inward(0,-24,28,8),inward(55,-24,32,15),inward(27.5,24,36,12),inward(-27.5,24,36,12)]:[inward(-110,0,38,28),inward(-55,0,32,15),port([0,0,28],0,0),inward(55,0,32,15),inward(110,0,38,28)];
+ const ports=type==='v10'?radial(42,45):type==='v11'?radial(29,18):type==='v15'?radial(100*Math.cos(rad(15)),15):type==='v14'?[port([-55,-24,30],0),port([0,-24,30],0),port([55,-24,30],0),port([27.5,24,30],0),port([-27.5,24,30],0)]:type==='v12'?[inward(-55,-24,32,15),inward(0,-24,28,8),inward(55,-24,32,15),inward(27.5,24,36,12),inward(-27.5,24,36,12)]:[inward(-110,0,38,28),inward(-55,0,32,15),port([0,0,28],0,0),inward(55,0,32,15),inward(110,0,38,28)];
  return {type,ports,t3:{offset:[0,0,0],rotation:[0,0,0],transition:type==='v10'?18:0}};
 }
 export function specFor(pose){return pose?.collector??collectorPreset();}

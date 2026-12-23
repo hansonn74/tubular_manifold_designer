@@ -1,5 +1,5 @@
 import {elbow,straight} from './fabrication.mjs';
-import {mouthWorld} from './collector.mjs';
+import {mouthWorld,collectorPreset} from './collector.mjs';
 import {searchRoutes} from './route_search.mjs';
 export const OD=48.3, CLR=57, STUB=22.5;
 export const HEAD={length:494,height:58,thickness:16,portDia:48,portX:[63,154,245,336,427],portY:29.1,datumX:245,boltDia:8,boltRows:[{y:44,x:[11,113.5,204.5,295.5,386.5,477.5]},{y:16,x:[30.5,121.5,212.5,303.5,394.5,485.5]}]};
@@ -32,7 +32,7 @@ export function guideError(chain,guides){const pts=sampleChain(chain);return Mat
 export const DEFAULT_COLLECTOR_POSITION=Object.freeze([50.367139801453135,112.9424019523824,-81.68530638283204]);
 // Colour order is cylinder order; sockets from user assembly 2026-12-23 15:37.
 export const DEFAULT_SOCKET_MAPPING=Object.freeze([2,3,1,4,0]);
-export function makeState(position=DEFAULT_COLLECTOR_POSITION,mapping=DEFAULT_SOCKET_MAPPING){const pose={position:[...position],rotation:[0,0,0]};return {pose,headPose:{position:[0,0,0],rotation:[0,0,0]},runners:mapping.map((port,i)=>{const a=source(i).position,b=socket(port,pose),approach=add(b.position,b.direction,-115);return {socket:port,guides:[[a[0],115,60],add(a,sub(approach,a),.5),approach],locked:false,candidate:[3,4,0,2,0][i]};})};}
+export function makeState(position=DEFAULT_COLLECTOR_POSITION,mapping=DEFAULT_SOCKET_MAPPING,preset='v15'){const pose={position:[...position],rotation:[0,0,0],...(preset==='v10'?{}:{collector:collectorPreset(preset)})};return {pose,headPose:{position:[0,0,0],rotation:[0,0,0]},runners:mapping.map((port,i)=>{const a=source(i).position,b=socket(port,pose),approach=add(b.position,b.direction,-115);return {socket:port,guides:[[a[0],115,60],add(a,sub(approach,a),.5),approach],locked:false,candidate:[3,4,0,2,0][i]};})};}
 export function changeSocket(state,i,j){const other=state.runners.findIndex(r=>r.socket===j);[state.runners[i].socket,state.runners[other].socket]=[state.runners[other].socket,state.runners[i].socket];state.runners[i].candidate=state.runners[other].candidate=0;}
 // One snapshot per completed gesture; state contains JSON only.
 export function history(initial){let past=[JSON.stringify(initial)],future=[];return {record(s){const v=JSON.stringify(s);if(v!==past.at(-1)){past.push(v);if(past.length>101)past.shift();future=[];}},undo(){if(past.length>1)future.push(past.pop());return JSON.parse(past.at(-1));},redo(){if(future.length)past.push(future.pop());return JSON.parse(past.at(-1));},canUndo:()=>past.length>1,canRedo:()=>future.length>0};}
