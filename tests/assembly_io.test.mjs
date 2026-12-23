@@ -31,3 +31,8 @@ test('diagnostics and unexpected properties are not solver inputs; imported stat
  const loaded=parseAssembly(JSON.stringify(d)).state;assert.deepEqual(loaded,v12Trial());assert.ok(!('unexpected' in loaded.runners[0]));
  const h=history(original);h.record(loaded);assert.deepEqual(h.undo(),original);assert.deepEqual(h.redo(),loaded);
 });
+test('free and world-fixed collector ends and allowance zone survive JSON interchange',async()=>{
+ const {setEndMode,moveEndWorld,mouthWorld}=await import('../src/geometry/collector.mjs');
+ const s=state();s.pose=setEndMode(s.pose,0,'drag');s.pose=moveEndWorld(s.pose,0,[10,100,-30]);s.pose=setEndMode(s.pose,0,'fixed');s.pose=setEndMode(s.pose,1,'drag');s.mergeZone=75;
+ const loaded=parseAssembly(exportAssembly(s,empty())).state;assert.deepEqual(loaded,s);loaded.pose.position[0]+=100;assert.deepEqual(mouthWorld(0,loaded.pose),mouthWorld(0,s.pose));
+});

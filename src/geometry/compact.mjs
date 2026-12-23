@@ -1,6 +1,6 @@
 // Exact fixed-radius arc centres and bounded assembly search. No CAD dependencies.
 import {straight,elbow,validateRunner,joint} from './fabrication.mjs';
-import {OD,CLR,STUB,stubChain,stubLength,source,socket,splitElbows,sampleChain,rotate,add,sub,dist,guideError,fitRunner,makeState} from './manifold.mjs';
+import {OD,CLR,STUB,stubChain,stubLength,source,socket,splitElbows,sampleChain,samplesWithTail,rotate,add,sub,dist,guideError,fitRunner,makeState} from './manifold.mjs';
 import {topologyOf,hasLoop,topologyRoutes,honoursGuides,autoPlaceLoop,bridgeRoutes,selfClear} from './topology.mjs';
 import {splineFitPolicy,splineControls,splineGuideSummary} from './spline.mjs';
 import {collectorDepth,fixtureWithinEnvelope,mouthClearance,collectorPreset,withCollectorPreset,COLLECTOR_TYPES} from './collector.mjs';
@@ -80,21 +80,23 @@ function segDist(p,q,r,s){const u=sub(q,p),v=sub(s,r),w=sub(p,r),a=dot(u,u),b=do
 export function sampledClearance(a,b,min=5){let d=Infinity;for(const p of a)for(const q of b)d=Math.min(d,dist(p,q));if(d>OD+min+5)return d-OD;for(let i=1;i<a.length;i++)for(let j=1;j<b.length;j++){if(dist(a[i-1],b[j-1])>d+10)continue;d=Math.min(d,segDist(a[i-1],a[i],b[j-1],b[j]));}return d-OD-.12;}
 // Fixed fixture poses; choose a distinct socket per runner and one candidate per socket.
 // Search is bounded and never returns a known colliding or incomplete assembly.
-function meetsClearance(a,b,min){
+export function meetsClearance(a,b,min,zone=0,at=[],bt=[]){
  const threshold=OD+min+.12, threshold2=threshold*threshold,near=(threshold+10)**2;
  for(let i=0;i<a.length;i++)for(let j=0;j<b.length;j++){
   const p=a[i],q=b[j],d=(p[0]-q[0])**2+(p[1]-q[1])**2+(p[2]-q[2])**2;
-  if(d<threshold2)return false;
-  if(i&&j&&d<near&&segDist(a[i-1],p,b[j-1],q)<threshold)return false;
+  const merge=zone>0&&at[i]<=zone&&bt[j]<=zone;
+  if(!merge&&d<threshold2)return false;
+  const mergeSegment=merge&&at[i-1]<=zone&&bt[j-1]<=zone;
+  if(!mergeSegment&&i&&j&&d<near&&segDist(a[i-1],p,b[j-1],q)<threshold)return false;
  }
  return true;
 }
 export async function compactAssembly(state,settings=state.compact??compactDefaults,{progress=()=>{},maxNodes=120000,limit=12}={}){
- if(mouthClearance(state.pose)<-1e-6)return {ok:false,nodes:0,reason:'Collector mouth centres too close for tube OD'};if(!fixtureWithinEnvelope(state,settings))return {ok:false,nodes:0,reason:'Collector envelope outside packaging limits'};
- const pools=[];for(let i=0;i<5;i++){const row=[];for(let j=0;j<5;j++){if(state.runners[i].locked&&j!==state.runners[i].socket)continue;const s=structuredClone(state);s.runners[i].socket=j;const opts=compactRoutes(i,s,settings,16);opts.forEach((c,k)=>{if(k>=limit&&!(k===opts.length-1&&c.chain.some((p,j)=>j&&p.type==='elbow'&&c.chain[j-1].type==='elbow')))return;row.push({...c,i,j,k,samples:sampleChain([...stubChain(i,s),...c.chain],5),id:i+':'+j+':'+k});});await new Promise(r=>setTimeout(r,0));}row.sort((a,b)=>a.depth-b.depth||a.length-b.length);pools.push(row);progress(i+1,5);}
+ if(!(state.mergeZone>0)&&mouthClearance(state.pose)<-1e-6)return {ok:false,nodes:0,reason:'Collector mouth centres too close for tube OD'};if(!fixtureWithinEnvelope(state,settings))return {ok:false,nodes:0,reason:'Collector envelope outside packaging limits'};
+ const pools=[];for(let i=0;i<5;i++){const row=[];for(let j=0;j<5;j++){if((state.runners[i].locked||state.pose.collector?.ports.some(p=>p.endMode))&&j!==state.runners[i].socket)continue;const s=structuredClone(state);s.runners[i].socket=j;const opts=compactRoutes(i,s,settings,16);opts.forEach((c,k)=>{if(k>=limit&&!(k===opts.length-1&&c.chain.some((p,j)=>j&&p.type==='elbow'&&c.chain[j-1].type==='elbow')))return;row.push({...c,i,j,k,...samplesWithTail([...stubChain(i,s),...c.chain],5),id:i+':'+j+':'+k});});await new Promise(r=>setTimeout(r,0));}row.sort((a,b)=>a.depth-b.depth||a.length-b.length);pools.push(row);progress(i+1,5);}
  if(pools.some(p=>!p.length))return {ok:false,reason:'At least one runner has no candidate within constraints',nodes:0};
  const order=[0,1,2,3,4].sort((a,b)=>pools[a].length-pools[b].length),cache=new Map();let best=null,nodes=0;
- function compatible(a,b){const key=[a.id,b.id].sort().join('|');if(!cache.has(key))cache.set(key,meetsClearance(a.samples,b.samples,settings.clearance));return cache.get(key);}
+ function compatible(a,b){const key=[a.id,b.id].sort().join('|');if(!cache.has(key))cache.set(key,meetsClearance(a.points,b.points,settings.clearance,state.mergeZone??0,a.tail,b.tail));return cache.get(key);}
  function visit(chosen,used,depth,length,pieces){if(nodes++>=maxNodes)return;if(best&&(depth>best.depth+1e-6||depth===best.depth&&length>=best.length))return;if(chosen.length===5){const score=[depth,length,pieces];if(!best||depth<best.depth-1e-6||Math.abs(depth-best.depth)<1e-6&&(length<best.length||length===best.length&&pieces<best.pieces))best={depth,length,pieces,chosen:[...chosen]};return;}
   for(const c of pools[order[chosen.length]]){if(nodes>=maxNodes)break;if(used.has(c.j)||chosen.some(q=>!compatible(q,c)))continue;used.add(c.j);visit([...chosen,c],used,Math.max(depth,c.depth),length+c.length,pieces+c.chain.length);used.delete(c.j);}}
  visit([],new Set(),collectorDepth(state),0,0);

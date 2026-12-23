@@ -18,7 +18,8 @@ const vec=(v,p)=>array(v,p,3).map((x,i)=>num(x,p+'.'+i));
 function pose(v,p){object(v,p);return {position:vec(v.position,p+'.position'),rotation:vec(v.rotation,p+'.rotation')};}
 function validateCollector(v,p){
  object(v,p);if(!COLLECTOR_TYPES.includes(v.type))fail(p+'.type');
- const ports=array(v.ports,p+'.ports',5).map((x,i)=>{const q=p+'.ports.'+i;object(x,q);return {position:vec(x.position,q+'.position'),tilt:num(x.tilt,q+'.tilt',0,90),azimuth:num(x.azimuth,q+'.azimuth',-360,540)};});
+ const ports=array(v.ports,p+'.ports',5).map((x,i)=>{const q=p+'.ports.'+i;object(x,q);const port={position:vec(x.position,q+'.position'),tilt:num(x.tilt,q+'.tilt',0,180),azimuth:num(x.azimuth,q+'.azimuth',-360,540)};
+ if(x.endMode!==undefined){if(!['drag','fixed'].includes(x.endMode))fail(q+'.endMode');port.endMode=x.endMode;if(x.endMode==='fixed'){const a=object(x.anchor,q+'.anchor');port.anchor={position:vec(a.position,q+'.anchor.position'),direction:vec(a.direction,q+'.anchor.direction')};if(Math.abs(Math.hypot(...port.anchor.direction)-1)>1e-6)fail(q+'.anchor.direction');}}return port;});
  if(v.type==='v10'&&JSON.stringify(ports)!==JSON.stringify(collectorPreset('v10').ports))fail(p+'.ports (V10 mouths fixed)');
  const t=object(v.t3,p+'.t3');return {type:v.type,ports,t3:{offset:vec(t.offset,p+'.t3.offset'),rotation:vec(t.rotation,p+'.t3.rotation'),transition:num(t.transition,p+'.t3.transition',0,150)}};
 }
@@ -40,7 +41,7 @@ export function validateState(v){
  return r;});
  if(new Set(runners.map(r=>r.socket)).size!==5)fail('duplicate sockets');
  const c=object(v.compact??compactDefaults,'compact'),compact={enabled:bool(c.enabled,'compact.enabled'),maxDeviation:num(c.maxDeviation,'compact.maxDeviation',0,10),clearance:num(c.clearance,'compact.clearance',0,30),maxDepth:num(c.maxDepth,'compact.maxDepth',0,2000),maxWidth:num(c.maxWidth,'compact.maxWidth',0,2000),maxHeight:num(c.maxHeight,'compact.maxHeight',0,2000)};
- return {pose:p,headPose,runners,compact};
+ return {pose:p,headPose,runners,compact,...(v.mergeZone===undefined?{}:{mergeZone:num(v.mergeZone,'mergeZone',0,200)})};
 }
 function validateView(v){
  if(v===undefined)return null;object(v,'view');const cam=object(v.camera,'view.camera');
@@ -53,7 +54,7 @@ export function fitDiagnostics(state,fits){
  return {runners,clearance:clearance(fits.map(f=>f.chain),state),fitted:runners.filter(r=>r.status==='fitted').length};
 }
 export function exportAssembly(state,fits,{view,assetLoaded=false,status={},recentAttempts=[]}={}){
- return JSON.stringify({format:ASSEMBLY_FORMAT,version:ASSEMBLY_VERSION,exportedAt:new Date().toISOString(),solverRevision:'phase_03_increment_07',units:{length:'mm',angle:'degrees'},tube:{od:OD,clr:CLR},state:validateState(state),...(view?{view:validateView(view)}:{}),assets:{v10CollectorLoaded:assetLoaded},diagnostics:{...fitDiagnostics(state,fits),status},recentAttempts:recentAttempts.slice(-20)},null,2);
+ return JSON.stringify({format:ASSEMBLY_FORMAT,version:ASSEMBLY_VERSION,exportedAt:new Date().toISOString(),solverRevision:'phase_03_increment_08',units:{length:'mm',angle:'degrees'},tube:{od:OD,clr:CLR},state:validateState(state),...(view?{view:validateView(view)}:{}),assets:{v10CollectorLoaded:assetLoaded},diagnostics:{...fitDiagnostics(state,fits),status},recentAttempts:recentAttempts.slice(-20)},null,2);
 }
 export function parseAssembly(text){
  if(typeof text!=='string'||text.length>MAX_FILE_BYTES)throw Error('Assembly file too large');

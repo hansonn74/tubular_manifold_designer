@@ -15,12 +15,30 @@ export function collectorPreset(type='v10'){
  return {type,ports,t3:{offset:[0,0,0],rotation:[0,0,0],transition:type==='v10'?18:0}};
 }
 export function specFor(pose){return pose?.collector??collectorPreset();}
-export function localMouth(i,pose){const p=specFor(pose).ports[i],a=rad(p.azimuth),t=rad(p.tilt);return {position:[...p.position],direction:[Math.sin(t)*Math.cos(a),Math.sin(t)*Math.sin(a),-Math.cos(t)]};}
-export function mouthWorld(i,pose){const p=localMouth(i,pose);return {position:add(pose.position,rotateLocal(p.position,pose.rotation)),direction:rotateLocal(p.direction,pose.rotation)};}
+export function inverseRotateLocal(v,r){return rotateLocal(rotateLocal(rotateLocal(v,[0,0,-r[2]]),[0,-r[1],0]),[-r[0],0,0]);}
+export function worldToCollector(v,pose){return inverseRotateLocal(sub(v,pose.position),pose.rotation);}
+export function endMode(i,pose){return specFor(pose).ports[i].endMode??'attached';}
+export function localMouth(i,pose){const p=specFor(pose).ports[i];if(p.endMode==='fixed'&&p.anchor)return {position:worldToCollector(p.anchor.position,pose),direction:inverseRotateLocal(p.anchor.direction,pose.rotation)};const a=rad(p.azimuth),t=rad(p.tilt);return {position:[...p.position],direction:[Math.sin(t)*Math.cos(a),Math.sin(t)*Math.sin(a),-Math.cos(t)]};}
+export function mouthWorld(i,pose){const raw=specFor(pose).ports[i];if(raw.endMode==='fixed'&&raw.anchor)return {position:[...raw.anchor.position],direction:[...raw.anchor.direction]};const p=localMouth(i,pose);return {position:add(pose.position,rotateLocal(p.position,pose.rotation)),direction:rotateLocal(p.direction,pose.rotation)};}
+export function effectivePort(i,pose){const p=localMouth(i,pose);return {position:p.position,tilt:deg(Math.acos(Math.max(-1,Math.min(1,-p.direction[2])))),azimuth:deg(Math.atan2(p.direction[1],p.direction[0]))};}
+// Explicit free end: unlocking retains the current world pose; fixing captures
+// both position and tangent in world space, independent of later collector moves.
+export function setEndMode(pose,i,mode){
+ if(!['drag','fixed'].includes(mode))throw Error('Invalid end mode');
+ const world=mouthWorld(i,pose),local=effectivePort(i,pose),spec=structuredClone(specFor(pose));
+ if(spec.type==='v10')spec.type='v14'; // preserve mouths, switch off immutable STL
+ const p=spec.ports[i];Object.assign(p,local,{endMode:mode});delete p.anchor;
+ if(mode==='fixed')p.anchor=world;
+ return {...pose,collector:spec};
+}
+export function moveEndWorld(pose,i,position){
+ if(endMode(i,pose)!=='drag')throw Error('Collector end is fixed');
+ const spec=structuredClone(specFor(pose));spec.ports[i].position=worldToCollector(position,pose);return {...pose,collector:spec};
+}
 export function mouthRing(i,pose,segments=48,od=48.3){const p=localMouth(i,pose),n=p.direction,u=unit(cross(n,Math.abs(n[0])<.9?[1,0,0]:[0,1,0])),v=cross(n,u);return Array.from({length:segments},(_,j)=>{const a=j*2*Math.PI/segments;return add(p.position,add(mul(u,od/2*Math.cos(a)),mul(v,od/2*Math.sin(a))));});}
-export function mouthClearance(pose,od=48.3){let min=Infinity;const p=specFor(pose).ports;for(let i=0;i<5;i++)for(let j=i+1;j<5;j++)min=Math.min(min,Math.hypot(...sub(p[i].position,p[j].position))-od);return min;}
-export function mouthSpan(pose){const p=specFor(pose).ports.map(x=>x.position);return [0,1,2].map(k=>Math.max(...p.map(x=>x[k]))-Math.min(...p.map(x=>x[k])));}
-export function resizeMouths(spec,axis,value){if(spec.type==='v10')throw Error('V10 is fixed');if(!Number.isFinite(value)||value<0||value>500)throw Error('Invalid span');const p=spec.ports.map(x=>x.position[axis]),lo=Math.min(...p),hi=Math.max(...p),mid=(lo+hi)/2;if(axis===2){const shift=value-hi;for(const q of spec.ports)q.position[2]+=shift;}else if(hi-lo>1e-8){for(const q of spec.ports)q.position[axis]=mid+(q.position[axis]-mid)*value/(hi-lo);}else if(value){for(let i=0;i<5;i++)spec.ports[i].position[axis]=mid+(i-2)*value/4;}return spec;}
+export function mouthClearance(pose,od=48.3){let min=Infinity;const p=Array.from({length:5},(_,i)=>localMouth(i,pose));for(let i=0;i<5;i++)for(let j=i+1;j<5;j++)min=Math.min(min,Math.hypot(...sub(p[i].position,p[j].position))-od);return min;}
+export function mouthSpan(pose){const p=Array.from({length:5},(_,i)=>localMouth(i,pose).position);return [0,1,2].map(k=>Math.max(...p.map(x=>x[k]))-Math.min(...p.map(x=>x[k])));}
+export function resizeMouths(spec,axis,value){if(spec.type==='v10'||spec.ports.some(p=>p.endMode==='fixed'))throw Error('Fixed mouths cannot be resized');if(!Number.isFinite(value)||value<0||value>500)throw Error('Invalid span');const p=spec.ports.map(x=>x.position[axis]),lo=Math.min(...p),hi=Math.max(...p),mid=(lo+hi)/2;if(axis===2){const shift=value-hi;for(const q of spec.ports)q.position[2]+=shift;}else if(hi-lo>1e-8){for(const q of spec.ports)q.position[axis]=mid+(q.position[axis]-mid)*value/(hi-lo);}else if(value){for(let i=0;i<5;i++)spec.ports[i].position[axis]=mid+(i-2)*value/4;}return spec;}
 export function t3Frame(pose){const t=specFor(pose).t3;return {position:add(t.offset,[0,0,-t.transition]),rotation:t.rotation};}
 function rectPoints(w,h,z=0){return [-1,1].flatMap(x=>[-1,1].map(y=>[x*w/2,y*h/2,z]));}
 export function t3Points(pose,aperture=false){const f=t3Frame(pose),d=T3_DIMS;return (aperture?rectPoints(d.aperture[0]+6,d.aperture[1]+6):[...rectPoints(d.width,d.height),...rectPoints(d.width,d.height,-d.thickness)]).map(p=>add(f.position,rotateLocal(p,f.rotation)));}
@@ -32,7 +50,7 @@ export function mergeRings(i,pose,steps=12,segments=32){
  const lead=Math.max(5,Math.min(25,Math.abs(p.position[2])*.55)),a=add(p.position,mul(n,lead)),b=[0,0,Math.max(3,lead*.65)];
  return Array.from({length:steps+1},(_,k)=>{
   const t=k/steps,q=1-t,centre=add(add(mul(p.position,q*q*q),mul(a,3*q*q*t)),add(mul(b,3*q*t*t),mul(end,t*t*t)));
-  const normal=unit(add(mul(n,q),[0,0,-t])),u=unit(cross(normal,axis)),v=cross(normal,u),f=t*t*(3-2*t),radius=24.15+(MERGE_OUTLET_RADIUS-24.15)*f;
+  const mix=add(mul(n,q),[0,0,-t]),normal=Math.hypot(...mix)>1e-8?unit(mix):n,u=unit(cross(normal,Math.abs(normal[0])<.9?[1,0,0]:[0,1,0])),v=cross(normal,u),f=t*t*(3-2*t),radius=24.15+(MERGE_OUTLET_RADIUS-24.15)*f;
   return Array.from({length:segments},(_,j)=>{const angle=j*2*Math.PI/segments;return add(centre,add(mul(u,radius*Math.cos(angle)),mul(v,radius*Math.sin(angle))));});
  });
 }

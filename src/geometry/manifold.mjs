@@ -16,7 +16,17 @@ export function splitElbows(chain){return chain.flatMap(g=>{if(g.type!=='elbow'|
 export function routePoints(i,state){const r=state.runners[i],a=source(i,state),b=socket(r.socket,state.pose);return [a.position,add(a.position,a.direction,60),...r.guides,add(b.position,b.direction,-60),b.position];}
 export function fitRunner(i,state){const a=source(i,state),b=socket(state.runners[i].socket,state.pose);return searchRoutes(routePoints(i,state),a.direction,b.direction,OD).map(c=>({...c,chain:splitElbows(c.chain)}));}
 export function sampleChain(chain,step=5){return chain.flatMap(g=>{const n=Math.max(1,Math.ceil(g.length/step));return Array.from({length:n+1},(_,j)=>g.type==='elbow'?g.point(j/n):add(g.start,sub(g.end,g.start),j/n));});}
-export function clearance(chains,state){const samples=chains.map((c,i)=>{if(!c)return null;return sampleChain([...stubChain(i,state),...c]);}),pairs=[];for(let a=0;a<5;a++)for(let b=a+1;b<5;b++){if(!samples[a]||!samples[b])continue;let d=Infinity;for(const p of samples[a])for(const q of samples[b])d=Math.min(d,dist(p,q));pairs.push({a,b,clearance:d-OD});}return pairs;}
+// Last N mm of EACH route is the only intentional merge zone. Pairs with
+// even one upstream point still undergo the ordinary clearance test.
+export function samplesWithTail(chain,step=5){
+ const points=[],tail=[];let remaining=chain.reduce((s,p)=>s+p.length,0);
+ for(const g of chain){const n=Math.max(1,Math.ceil(g.length/step));for(let j=0;j<=n;j++){const f=j/n;points.push(g.type==='elbow'?g.point(f):add(g.start,sub(g.end,g.start),f));tail.push(Math.max(0,remaining-g.length*f));}remaining-=g.length;}return {points,tail};
+}
+export function clearance(chains,state){const zone=state?.mergeZone??0,samples=chains.map((c,i)=>c?samplesWithTail([...stubChain(i,state),...c]):null),pairs=[];
+ for(let a=0;a<5;a++)for(let b=a+1;b<5;b++){const x=samples[a],y=samples[b];if(!x||!y)continue;let d=Infinity,m=Infinity;
+ for(let i=0;i<x.points.length;i++)for(let j=0;j<y.points.length;j++){const gap=dist(x.points[i],y.points[j]);if(zone>0&&x.tail[i]<=zone&&y.tail[j]<=zone)m=Math.min(m,gap);else d=Math.min(d,gap);}
+ pairs.push({a,b,clearance:Number.isFinite(d)?d-OD:null,...(zone>0?{mergeClearance:Number.isFinite(m)?m-OD:null}:{})});}return pairs;
+}
 export function guideError(chain,guides){const pts=sampleChain(chain);return Math.sqrt(guides.reduce((s,g)=>s+Math.min(...pts.map(p=>dist(g,p)))**2,0)/Math.max(guides.length,1));}
 // Outlet datum from user assembly 2026-12-23; use a fresh copy per model.
 export const DEFAULT_COLLECTOR_POSITION=Object.freeze([50.367139801453135,112.9424019523824,-81.68530638283204]);

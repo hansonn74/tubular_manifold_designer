@@ -27,3 +27,28 @@ test('unknown T3 orientation does not influence collector packaging',()=>{
  s.pose.collector.t3.offset=[200,-300,450];s.pose.collector.t3.rotation=[90,36,28];s.pose.collector.t3.transition=150;
  assert.equal(collectorDepth(s),before);assert.deepEqual(fixturePoints(s.pose),pts);
 });
+test('free collector end moves independently and world lock survives fixture translation and rotation',async()=>{
+ const {setEndMode,moveEndWorld,endMode,effectivePort,mouthWorld}=await import('../src/geometry/collector.mjs');
+ let pose={position:[50,113,-82],rotation:[0,0,0],collector:collectorPreset('v14')};
+ const other=mouthWorld(1,pose),before=mouthWorld(0,pose);pose=setEndMode(pose,0,'drag');assert.equal(endMode(0,pose),'drag');near(mouthWorld(0,pose).position,before.position);
+ const target=[12,93,-42];pose=moveEndWorld(pose,0,target);near(mouthWorld(0,pose).position,target);assert.deepEqual(mouthWorld(1,pose),other);
+ pose=setEndMode(pose,0,'fixed');const anchor=mouthWorld(0,pose);assert.throws(()=>moveEndWorld(pose,0,[0,0,0]));
+ pose.position=[100,140,0];pose.rotation=[31,22,140];assert.deepEqual(mouthWorld(0,pose),anchor);
+ pose=setEndMode(pose,0,'drag');near(mouthWorld(0,pose).position,anchor.position);near(mouthWorld(0,pose).direction,anchor.direction);
+});
+test('unlocking original V10 retains its inlet geometry but makes it an editable collector',async()=>{
+ const {setEndMode,mouthWorld}=await import('../src/geometry/collector.mjs');
+ const p={position:[10,20,30],rotation:[3,4,5]},before=Array.from({length:5},(_,i)=>mouthWorld(i,p)),q=setEndMode(p,2,'drag');
+ assert.equal(q.collector.type,'v14');for(let i=0;i<5;i++){near(mouthWorld(i,q).position,before[i].position);near(mouthWorld(i,q).direction,before[i].direction);}
+});
+test('overlap exemption applies only when both samples are in the terminal merge zone',async()=>{
+ const {clearance,samplesWithTail}=await import('../src/geometry/manifold.mjs');const {meetsClearance}=await import('../src/geometry/compact.mjs');const {straight}=await import('../src/geometry/fabrication.mjs');
+ const s=makeState();s.runners.forEach(r=>r.stub=0);
+ const a=[straight([0,0,0],[0,150,0])],b=[straight([100,0,0],[100,100,0]),straight([100,100,0],[5,150,0])];
+ const x=samplesWithTail(a),y=samplesWithTail(b);assert.equal(meetsClearance(x.points,y.points,5),false);
+ // A generous terminal zone permits the intended junction but not upstream parallel interference.
+ s.mergeZone=100;assert.equal(meetsClearance(x.points,y.points,5,s.mergeZone,x.tail,y.tail),true);
+ const p=clearance([a,b,null,null,null],s)[0];assert.ok(p.mergeClearance<0);assert.ok(p.clearance>=5);
+ const c=[straight([5,0,0],[5,150,0])],z=samplesWithTail(c);assert.equal(meetsClearance(x.points,z.points,5,100,x.tail,z.tail),false);
+ assert.ok(clearance([a,c,null,null,null],s)[0].clearance<0);
+});
