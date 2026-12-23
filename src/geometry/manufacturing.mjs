@@ -68,7 +68,7 @@ export function optimiseRunner(i,state,chains,settings=state.compact??compactDef
 }
 // Every input chain includes the normal first straight; UI materialises
 // existing fitted routes before calling this worker. Unfitted paths are skipped.
-export function optimisePaths(state,entries,settings=state.compact??compactDefaults,progress=()=>{}){
+export function optimisePaths(state,entries,settings=state.compact??compactDefaults,progress=()=>{},only=null){
  const trial=structuredClone(state),chains=entries.map((parts,i)=>{
   if(!parts?.length)return null;
   const r=trial.runners[i];r.stub=0;r.topology='pieces';r.pieces=parts;
@@ -76,7 +76,7 @@ export function optimisePaths(state,entries,settings=state.compact??compactDefau
  });
  const changes=[];
  for(let i=0;i<5;i++){
-  const result=optimiseRunner(i,trial,chains,settings);
+  const result=only===null||only===i?optimiseRunner(i,trial,chains,settings):null;
   if(result){chains[i]=result.chain;trial.runners[i].pieces=result.pieces;changes.push({i,pieces:result.pieces,before:result.before,after:result.cost,shape:result.shape});}
   progress(i+1,5);
  }
