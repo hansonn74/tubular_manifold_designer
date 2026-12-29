@@ -4,9 +4,9 @@ export function angleInput(value,min=-180,max=180,fallback=0){
  const v=Number.isFinite(value)?value:fallback;
  return Math.max(Math.ceil(min),Math.min(Math.floor(max),Math.round(v)));
 }
-export function lengthInput(value,min=.1,max=2000,fallback=40){
+export function lengthInput(value,min=1,max=2000,fallback=40){
  const v=Number.isFinite(value)?value:fallback;
- return Math.max(min,Math.min(max,Math.round(v*10)/10));
+ return Math.max(min,Math.min(max,Math.round(v)));
 }
 // Keep an untouched, more precise fitted value when applying a different
 // field. Newly entered values are quantised by the supplied UI normaliser.

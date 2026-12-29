@@ -21,9 +21,9 @@ test('applying another field does not quantise the untouched exact fit',()=>{
  assert.equal(editedNumber(77,STOCK_SWEEP,sweep),77);
  assert.equal(editedNumber(76,76.02941961265796,sweep),76.02941961265796);
  assert.equal(editedNumber(77,76.02941961265796,sweep),77);
- assert.equal(editedNumber(83.9,83.9,lengthInput),83.9);
+ assert.equal(editedNumber(84,83.9,lengthInput),83.9);
  assert.equal(editedNumber(84,83.98503168675646,lengthInput),83.98503168675646);
- assert.equal(editedNumber(84.1,83.98503168675646,lengthInput),84.1);
+ assert.equal(editedNumber(85,83.98503168675646,lengthInput),85);
  assert.equal(editedNumber(NaN,76.02941961265796,sweep),76.02941961265796);
 });
 test('all static manifold angular controls have a one-degree step and integer bounds',()=>{

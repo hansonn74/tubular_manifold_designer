@@ -27,7 +27,7 @@ export function solvePieceClosure(i,state,pieces,{lockedIndex=-1,settings=state.
    if(j===lockedIndex)continue;const p=base[j],push=(key,scale,lo,hi,cyclic=false)=>vars.push({j,key,scale,lo,hi,cyclic});
    if(p.type==='straight')push('length',20,.1,2000);
    else{push('sweep',10,.1,STOCK_SWEEP);push('roll',18,-Infinity,Infinity,true);}
-   if(useMitres&&j>0&&maxMitre>0){push('mitre',2,0,maxMitre);push('mitreRoll',20,-Infinity,Infinity,true);}
+   if(useMitres&&maxMitre>0){push('mitre',2,0,maxMitre);push('mitreRoll',20,-Infinity,Infinity,true);}
   }
   const initial=vars.map(v=>base[v.j][v.key]??0);
   const project=x=>x.map((v,j)=>{const a=vars[j];return a.cyclic?v:clamp(v,a.lo,a.hi);});

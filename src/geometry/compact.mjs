@@ -37,7 +37,30 @@ export function fitCompactRoute(points,{radius=CLR,maxDeviation=10,faceAngle=max
 
 export function routeDepth(chain,state){const pose=state.headPose,normal=rotate([0,1,0],pose.rotation);return Math.max(...sampleChain(chain,4).map(p=>dot(sub(p,pose.position),normal)))+OD/2;}
 function tangentAt(g,f){if(g.type==='straight')return g.startTangent;const a=rad(g.sweep),s=Math.sin(a);if(Math.abs(s)<1e-7)return unit(add(mul(g.startTangent,1-f),g.endTangent,f));const n=mul(add(g.endTangent,g.startTangent,-Math.cos(a)),1/s);return unit(add(mul(g.startTangent,Math.cos(a*f)),n,Math.sin(a*f)));}
-export function envelope(chain,state,settings){const pose=state.headPose,normal=rotate([0,1,0],pose.rotation),across=rotate([1,0,0],pose.rotation),up=rotate([0,0,1],pose.rotation);for(const g of chain){const n=Math.max(1,Math.ceil(g.length/4));for(let j=0;j<=n;j++){const f=j/n,p=sub(g.type==='elbow'?g.point(f):add(g.start,sub(g.end,g.start),f),pose.position),t=tangentAt(g,f),y=dot(p,normal),axialRadius=OD/2*Math.sqrt(Math.max(0,1-dot(t,normal)**2));if(y-axialRadius<-.05||settings.maxDepth&&y+OD/2>settings.maxDepth||settings.maxWidth&&Math.abs(dot(p,across))+OD/2>settings.maxWidth/2||settings.maxHeight&&Math.abs(dot(p,up))+OD/2>settings.maxHeight/2)return false;}}return true;}
+// First component may meet the head at the configured angle. Unlike a tube-to-tube
+// joint the flange is not mitred: the entire cut angle belongs to the tube.
+export function flangeJoint(i,state,part,settings=state.compact??compactDefaults){
+ const a=source(i,state),j=joint({end:add(a.position,a.direction,-stubLength(i,state)),endTangent:a.direction},part,{maxDeviation:settings.maxDeviation});
+ return {...j,mitreEach:j.deviation,planeNormal:a.direction};
+}
+export function inletJoint(i,state,part,settings=state.compact??compactDefaults){
+ const lead=stubChain(i,state);
+ return lead.length?joint(lead[0],part,{maxDeviation:settings.maxDeviation}):flangeJoint(i,state,part,settings);
+}
+// The entrance ring is bevel-cut into the flange plane. Permit its local
+// untrimmed shell overhang only near the inlet, not downstream incursions.
+function headCutRelief(g,index,f,y,t,pose,normal,settings){
+ if(index!==0||f>=1||Math.abs(dot(sub(g.start,pose.position),normal))>1e-6)return false;
+ const limit=rad(settings.maxDeviation??10);
+ return angle(g.startTangent,normal)<=limit+1e-8&&g.length*f<=OD*Math.tan(limit)+1e-6&&dot(t,normal)>0&&y>=-1e-6;
+}
+export function envelope(chain,state,settings){
+ const pose=state.headPose,normal=rotate([0,1,0],pose.rotation),across=rotate([1,0,0],pose.rotation),up=rotate([0,0,1],pose.rotation);
+ for(const [index,g] of chain.entries()){const n=Math.max(1,Math.ceil(g.length/4));for(let j=0;j<=n;j++){
+  const f=j/n,p=sub(g.type==='elbow'?g.point(f):add(g.start,sub(g.end,g.start),f),pose.position),t=tangentAt(g,f),y=dot(p,normal),axialRadius=OD/2*Math.sqrt(Math.max(0,1-dot(t,normal)**2));
+  if(y-axialRadius<-.05&&!headCutRelief(g,index,f,y,t,pose,normal,settings)||settings.maxDepth&&y+OD/2>settings.maxDepth||settings.maxWidth&&Math.abs(dot(p,across))+OD/2>settings.maxWidth/2||settings.maxHeight&&Math.abs(dot(p,up))+OD/2>settings.maxHeight/2)return false;
+ }}return true;
+}
 export function placeLoop(i,state,settings=state.compact??compactDefaults){return autoPlaceLoop(i,state,settings,fitCompactRoute,routeDepth,envelope);}
 // Both fixture ends are fixed. Preserve the selected piece exactly and solve
 // the remaining explicit stock dimensions instead of appending a connector.
@@ -45,16 +68,16 @@ export function placeLoop(i,state,settings=state.compact??compactDefaults){retur
 // rather than finding an endpoint closure and rejecting it afterwards.
 export function envelopeResidual(chain,state,settings){
  const pose=state.headPose,normal=rotate([0,1,0],pose.rotation),across=rotate([1,0,0],pose.rotation),up=rotate([0,0,1],pose.rotation);
- return chain.map(g=>{
+ return chain.map((g,index)=>{
   let worst=0;const n=24;
   for(let j=0;j<=n;j++){const f=j/n,p=sub(g.type==='elbow'?g.point(f):add(g.start,sub(g.end,g.start),f),pose.position),t=tangentAt(g,f),y=dot(p,normal),axialRadius=OD/2*Math.sqrt(Math.max(0,1-dot(t,normal)**2));
-   worst=Math.max(worst,axialRadius-y,settings.maxDepth?y+OD/2-settings.maxDepth:0,settings.maxWidth?Math.abs(dot(p,across))+OD/2-settings.maxWidth/2:0,settings.maxHeight?Math.abs(dot(p,up))+OD/2-settings.maxHeight/2:0);
+   worst=Math.max(worst,headCutRelief(g,index,f,y,t,pose,normal,settings)?0:axialRadius-y,settings.maxDepth?y+OD/2-settings.maxDepth:0,settings.maxWidth?Math.abs(dot(p,across))+OD/2-settings.maxWidth/2:0,settings.maxHeight?Math.abs(dot(p,up))+OD/2-settings.maxHeight/2:0);
   }
   return worst*2;
  });
 }
 export function reconnectPieces(i,state,pieces,lockedIndex=-1,settings=state.compact??compactDefaults){
- const accept=chain=>angle(chain[0].startTangent,source(i,state).direction)<1e-6&&envelope(chain,state,settings)&&selfClear([...stubChain(i,state),...chain])&&validateRunner(chain,{maxDeviation:settings.maxDeviation,minStraight:0}).valid;
+ const accept=chain=>inletJoint(i,state,chain[0],settings).valid&&envelope(chain,state,settings)&&selfClear([...stubChain(i,state),...chain])&&validateRunner(chain,{maxDeviation:settings.maxDeviation,minStraight:0}).valid;
  const direct=solvePieceClosure(i,state,pieces,{lockedIndex,settings,accept});
  if(direct||!pieces.length||envelope(buildPieceChain(i,state,pieces),state,settings))return direct;
  return solvePieceClosure(i,state,pieces,{lockedIndex,settings,accept,penalty:chain=>envelopeResidual(chain,state,settings),seeds:8});
@@ -70,7 +93,7 @@ export function followMovedFixture(i,state,settings=state.compact??compactDefaul
 export function pieceRoutes(i,state,settings,limit=16){
  if(state.runners[i].collectorDetached)return [];
  const body=buildPieceChain(i,state),a=source(i,state),b=socket(state.runners[i].socket,state.pose);
- if(body.length&&(angle(body[0].startTangent,a.direction)>1e-6||!envelope(body,state,settings)||!selfClear([...stubChain(i,state),...body])||!validateRunner(body,{maxDeviation:settings.maxDeviation,minStraight:0}).valid))return [];
+ if(body.length&&(!inletJoint(i,state,body[0],settings).valid||!envelope(body,state,settings)||!selfClear([...stubChain(i,state),...body])||!validateRunner(body,{maxDeviation:settings.maxDeviation,minStraight:0}).valid))return [];
  const end=body.length?{position:body.at(-1).end,direction:body.at(-1).endTangent}:a;
  const tails=dist(end.position,b.position)<1e-6&&angle(end.direction,b.direction)<1e-6?[{chain:[]}]:bridgeRoutes(end,b,settings,fitCompactRoute,limit);
  const out=[];
@@ -177,7 +200,7 @@ export async function compactAssembly(state,settings=state.compact??compactDefau
  visit([],new Set(),collectorDepth(state),0,0);
  return best?{ok:true,nodes,depth:best.depth,length:best.length,assignments:best.chosen.sort((a,b)=>a.i-b.i).map(c=>({socket:c.j,candidate:c.k}))}:{ok:false,nodes,reason:nodes>=maxNodes?'Search budget exhausted; no compatible assembly found':'No compatible assembly found for these poses'};
 }
-export function maxJointDeviation(chain){return chain.slice(1).reduce((m,p,i)=>Math.max(m,joint(chain[i],p).deviation),0);}
+export function maxJointDeviation(chain,inlet=null){return chain.slice(1).reduce((m,p,i)=>Math.max(m,joint(chain[i],p).deviation),inlet?.deviation??0);}
 
 // Compare fixed collector outlet datum, fixture orientation, guides, loop poses and clearance.
 export async function compareCollectors(state,settings,{progress=()=>{},maxNodes=120000}={}){const results=[];for(const type of COLLECTOR_TYPES){const s=structuredClone(state);s.pose=withCollectorPreset(s.pose,type);const r=await compactAssembly(s,settings,{maxNodes,progress:(done,total)=>progress(type,done,total)});results.push({type,...r,fixtureDepth:collectorDepth(s)});progress(type,5,5);}return results;}
